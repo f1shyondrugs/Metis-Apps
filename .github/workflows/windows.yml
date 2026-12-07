@@ -58,7 +58,9 @@ jobs:
         run: npm run ${{ matrix.command }} --prefix desktop -- --publish never
       - name: Build and verify the Linux CLI archive
         if: matrix.platform == 'linux'
-        run: npm run build:linux-cli --prefix desktop
+        run: |
+          npm run build:linux-cli --prefix desktop
+          (cd desktop/dist && sha256sum -c Metis-Remote-Client-CLI-linux.tar.gz.sha256)
       - name: Verify packaged Linux native modules
         if: matrix.platform == 'linux'
         env:
@@ -92,7 +94,8 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.zip
             desktop/dist/*.AppImage
-            desktop/dist/metis-remote-cli-*-linux.tar.gz
+            desktop/dist/Metis-Remote-Client-CLI-linux.tar.gz
+            desktop/dist/Metis-Remote-Client-CLI-linux.tar.gz.sha256
             desktop/dist/*.yml
             desktop/dist/*.blockmap
           if-no-files-found: error
@@ -113,4 +116,6 @@ jobs:
       - name: Publish complete release after every platform succeeds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" release/* --title "Metis ${{ github.ref_name }}" --generate-notes --verify-tag --latest
+        run: |
+          (cd release && sha256sum -c Metis-Remote-Client-CLI-linux.tar.gz.sha256) || exit 1
+          gh release create "${{ github.ref_name }}" release/* --title "Metis Desktop & Remote Client ${{ github.ref_name }}" --generate-notes --verify-tag --latest

@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const path = require("node:path");
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
@@ -28,8 +29,10 @@ try {
   if (nodeVersion !== version) throw Error("CLI archive smoke test failed");
   const dest = path.resolve(process.argv[2] || path.join(root, "dist"));
   fs.mkdirSync(dest, { recursive: true });
-  const archive = path.join(dest, `metis-remote-cli-v${version}-linux.tar.gz`);
+  const archive = path.join(dest, "Metis-Remote-Client-CLI-linux.tar.gz");
   execFileSync("tar", ["-czf", archive, "-C", temp, "metis-remote-cli"]);
+  const hash = createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
+  fs.writeFileSync(`${archive}.sha256`, `${hash}  ${path.basename(archive)}\n`);
   console.log(archive);
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

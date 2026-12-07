@@ -1,8 +1,14 @@
 # Metis Remote Client CLI
 
-The Linux CLI is a headless mode of Metis Desktop's device client. It uses the same server pairing and appears in **Remote Devices**, without installing or starting Electron.
+The Linux CLI is a headless mode of Metis Desktop & Remote Client. It uses the same server pairing and appears in **Remote Devices**, without installing or starting Electron.
 
-1. Extract the `metis-remote-cli-*-linux.tar.gz` release asset. Use Node.js 22 or later on Linux (including ARM64).
+1. Download `Metis-Remote-Client-CLI-linux.tar.gz` from the same GitHub release as the desktop installers. Use Node.js 22 or later on Linux (x64 or ARM64). Optionally download the matching `.sha256` file and run `sha256sum -c Metis-Remote-Client-CLI-linux.tar.gz.sha256` before extracting.
+
+   ```sh
+   tar -xzf Metis-Remote-Client-CLI-linux.tar.gz
+   cd metis-remote-cli
+   ```
+
 2. In Metis **Remote Devices**, create a **User** pairing code. As a normal Linux user, run `./metis-remote pair https://your-metis-server` and paste it at the hidden prompt. No code is passed in command arguments. For unattended enrollment, `--stdin` reads one code from a protected input stream.
 3. Run `./metis-remote run`; **Remote Devices** should show the device online. `./metis-remote status` checks the pairing's server-side status. Ctrl+C disconnects it.
 
