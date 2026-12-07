@@ -16,6 +16,10 @@ Signing into the website does not pair your computer. Pair separately in **Devic
 
 For browser-side errors in the desktop app, use **View → Developer Tools** (Ctrl/Cmd+Shift+I) and select **Console**. The shortcut also works in the frameless setup or connection-error window. This inspects only the current window; it does not upload logs or enable remote debugging.
 
+## Linux without a desktop
+
+Use the [Metis Remote Client CLI](cli/README.md) to pair a headless Linux machine with the same Remote Devices interface. The CLI archive needs Node.js, not Electron.
+
 ## Desktop Assistant
 
 Press **Ctrl+Shift+Space** once to start recording and again to stop. Releasing or holding the key does not stop or restart the recording. Escape closes the assistant and cancels recording. The tray also offers **Open Desktop Assistant**. Global key listening requires Accessibility on macOS and X11 on Linux; the tray remains available when the hotkey is unavailable.

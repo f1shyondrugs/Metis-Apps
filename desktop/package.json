@@ -12,6 +12,7 @@
     "build:win": "npm run prepare:client && electron-builder --win nsis --x64",
     "build:mac": "npm run prepare:client && electron-builder --mac --arm64",
     "build:linux": "npm run prepare:client && electron-builder --linux AppImage --x64 --config.npmRebuild=false",
+    "build:linux-cli": "node scripts/package-cli.cjs",
     "build:dir": "npm run prepare:client && electron-builder --dir",
     "pretest": "node -e \"require('electron')\"",
     "test": "npm run prepare:client && node --test ../tests/*.test.mjs tests/policy.test.cjs tests/recent-servers.test.cjs tests/server-verification.test.cjs tests/client-context.test.cjs tests/reopen.test.cjs tests/admin-restart.test.cjs tests/device-elevation.test.cjs tests/file-drop.test.cjs tests/assistant-toggle.test.cjs tests/assistant-regions.test.cjs tests/assistant-preload.test.cjs tests/assistant-shortcuts.test.cjs tests/web-permissions.test.cjs tests/overlay-scene.test.cjs tests/annotation-pointer.test.cjs tests/update-controller.test.cjs tests/device-servers.test.cjs",

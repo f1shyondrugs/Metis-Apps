@@ -56,6 +56,9 @@ jobs:
           else npm run test:e2e --prefix desktop; fi
       - name: Build desktop installer
         run: npm run ${{ matrix.command }} --prefix desktop -- --publish never
+      - name: Build and verify the Linux CLI archive
+        if: matrix.platform == 'linux'
+        run: npm run build:linux-cli --prefix desktop
       - name: Verify packaged Linux native modules
         if: matrix.platform == 'linux'
         env:
@@ -89,6 +92,7 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.zip
             desktop/dist/*.AppImage
+            desktop/dist/metis-remote-cli-*-linux.tar.gz
             desktop/dist/*.yml
             desktop/dist/*.blockmap
           if-no-files-found: error
