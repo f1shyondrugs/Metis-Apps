@@ -37,6 +37,18 @@ export async function unixComputerUse(payload, { signal, platform = process.plat
     return result.stdout.trim();
   };
   if (platform === "darwin") {
+    if (payload.mode === "window") {
+      // prepare-client copies this dispatcher to desktop/, not the adapter.
+      const adapter = import.meta.url.endsWith("/src/native/computer-use-unix.mjs")
+        ? "./computer-use-mac-window.mjs" : "./src/native/computer-use-mac-window.mjs";
+      const moduleURL = new URL(adapter, import.meta.url.replace("/app.asar.unpacked/", "/app.asar/"));
+      const { macWindow } = await import(moduleURL.href);
+      if (signal?.aborted) throw new Error("Window request cancelled");
+      signal?.addEventListener("abort", macWindow.revoke, { once: true });
+      try { return await macWindow.run(payload); }
+      finally { signal?.removeEventListener("abort", macWindow.revoke); }
+    }
+    if (payload.mode != null && payload.mode !== "desktop") throw new Error("Unknown desktop mode");
     const result = runDarwinDesktop(payload);
     if (payload.operation !== "observe") return result;
     const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "metis-observe-"));
@@ -50,6 +62,11 @@ export async function unixComputerUse(payload, { signal, platform = process.plat
     } finally { await fs.rm(temporary, { recursive: true, force: true }); }
   }
   if (platform !== "linux") throw new Error("Computer Use supports Windows, macOS and Linux X11");
+  if (env.HYPRLAND_INSTANCE_SIGNATURE || env.XDG_CURRENT_DESKTOP?.split(":").some(x => x.toLowerCase() === "hyprland")) {
+    const { hyprlandUse } = await import("./hyprland-session.mjs");
+    return hyprlandUse(payload, { env, run, signal });
+  }
+  if (payload.expectedGeometry?.hyprlandStamp) throw new Error("Hyprland session changed; observe again");
   const reason = env.XDG_SESSION_TYPE === "wayland" || env.WAYLAND_DISPLAY
     ? "Wayland desktop control is unavailable. Sign in with an X11 session."
     : !env.DISPLAY ? "No interactive X11 display is available" : null;

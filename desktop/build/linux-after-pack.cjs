@@ -93,6 +93,9 @@ exec "$real" "$@"
 
 async function afterPack(context) {
   if (context.electronPlatformName !== "linux") return;
+  fs.mkdirSync(path.join(context.appOutDir,"resources"),{recursive:true});
+  require("node:child_process").execFileSync("sh", [path.join(__dirname,"build-hypr-lock.sh"),
+    path.join(context.appOutDir,"resources","metis-hypr-lock")]);
   const executableName = context.packager.executableName;
   const executable = path.join(context.appOutDir, executableName);
   const realExecutable = `${executable}.real`;

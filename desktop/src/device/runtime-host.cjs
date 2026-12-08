@@ -8,7 +8,7 @@ const pending = new Map();
 function request(type, value) {
   const id = ++sequence;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(Error('Desktop app did not acknowledge ' + type)); }, 10000);
+    const timer = setTimeout(() => { pending.delete(id); reject(Error('Desktop app did not acknowledge ' + type)); }, value?.type === 'hyprland_request' ? 55000 : value?.type === 'mac_computer_use' ? 35000 : 10000);
     pending.set(id, { resolve, reject, timer });
     process.parentPort.postMessage({ type, id, value });
   });
@@ -31,6 +31,8 @@ process.parentPort.on('message', async ({ data }) => {
       const { startRemoteClient } = await import(pathToFileURL(path.join(__dirname, '../../client.mjs')).href);
       runtime = startRemoteClient({
         config: data.config, configPath: data.configPath,
+        hyprlandCapabilities: () => capabilities.hyprlandCapabilities,
+        hyprlandHost: () => capabilities.hyprlandHost === true,
         desktopGuiAvailable: () => capabilities.desktopAvailable === true,
         nativeNotificationsAvailable: () => capabilities.nativeNotifications === true,
         overlayAnnotationsAvailable: () => capabilities.overlayAnnotations === true,
@@ -39,7 +41,7 @@ process.parentPort.on('message', async ({ data }) => {
         // Notification persistence remains in the normal desktop process.
         logEvent: data.presentationOwned ? () => {} : undefined,
         receiveNotification: data.presentationOwned ? value => request('notification-message', value) : undefined,
-        onEvent: value => ['computer_use','desktop_overlay'].includes(value.type)
+        onEvent: value => ['computer_use','desktop_overlay','mac_computer_use','hyprland_request'].includes(value.type)
           ? request('event', value)
           : process.parentPort.postMessage({ type: 'event', value })
       });

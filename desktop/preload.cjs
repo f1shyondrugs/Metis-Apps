@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("metis", {
   replayOnboarding: () => ipcRenderer.invoke("hub:replay-onboarding"),
+  macSharing: (op,origin,id,revision) => ipcRenderer.invoke("hub:mac-sharing",op,origin,id,revision),
   state: () => ipcRenderer.invoke("hub:state"),
   restartAsAdministrator: (origin) => ipcRenderer.invoke("hub:restart-as-administrator", origin),
   snapshot: (origin) => ipcRenderer.invoke("hub:snapshot", origin),

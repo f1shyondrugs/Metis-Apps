@@ -4,6 +4,14 @@ const serverStatuses = { online: "Online", offline: "Offline", connecting: "Conn
 const selectedServer = () => state.serverRows.find(row => row.origin === state.selectedOrigin);
 let paintedServers;
 let activityGeneration = 0;
+for(const action of ["choose","stop","desktop"])byId("mac-"+action).addEventListener("click",async event=>{
+  if(!event.isTrusted)return;
+  const row=selectedServer();
+  if(!row?.paired)return;
+  byId("mac-sharing-error").textContent="";
+  try {const next=await window.metis.macSharing(action,row.origin,row.clientId,row.revision);if(next)setConnection(next);}
+  catch(e){byId("mac-sharing-error").textContent=e.message;}
+});
 function chooseServer(origin) {
   state.selectedOrigin = origin;
   byId("server").value = selectedServer()?.origin || "";
@@ -112,6 +120,7 @@ function setConnection(data) {
     state.selectedOrigin = state.serverRows.find(row => row.paired)?.origin ?? null;
   }
   const row = selectedServer();
+  if(state.platform==="darwin" && previousServer && previousServer!==(row?.origin||""))void window.metis.macSharing("leave").catch(showHubError);
   const { paired, clientId, server, connection, permissionMode, accessMismatch, deviceElevation, error, ...global } = data;
   Object.assign(state, global, {
     paired: Boolean(row?.paired), clientId: row?.clientId || "", server: row?.origin || "",
@@ -140,6 +149,12 @@ function setConnection(data) {
   if (typeof data.hideOverlayFromCapture === "boolean") renderCaptureSetting(data.hideOverlayFromCapture);
   if (data.cancelShortcut) renderCancelShortcut(data.cancelShortcut);
   renderDesktopPermission(state);
+  byId("mac-sharing").hidden=state.platform!=="darwin" || !row?.paired;
+  if(state.platform==="darwin" && row?.paired){
+    byId("mac-sharing-status").textContent=({desktop:"Full desktop access for authorized pairings.",sharing:"One window shared with this pairing. Other pairings cannot use the desktop.",stopped:"Window mode: no window shared with this pairing."})[row.macSharing] || "Unavailable";
+    byId("mac-choose").disabled=row.connection!=="online" || row.accessMismatch;
+    byId("mac-desktop").disabled=row.macSharing==="desktop";
+  }
   const access=byId("windows-access"),restart=byId("restart-as-administrator");
   access.hidden=state.platform!=="win32";
   byId("windows-access-title").textContent=state.windowsElevation==="user"?"Desktop app: Standard user":"Desktop app: "+(state.windowsElevation==="administrator"?"Administrator":"Unverified");

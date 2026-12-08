@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 
@@ -21,7 +22,7 @@ test("only authenticated heartbeat replies update the desktop theme", () => {
     .replace("export function startRemoteClient","function startRemoteClient")
     .split("if (process.argv[1]")[0]
     .replaceAll("import.meta.url",JSON.stringify(new URL("../desktop/client.mjs",import.meta.url).href));
-  const context = vm.createContext({fs:{appendFileSync(){}},os,path,process,console,promisify,execFile,
+  const context = vm.createContext({randomUUID,fs:{appendFileSync(){}},os,path,process,console,promisify,execFile,
     WebSocket:Socket,createNotificationReceiver:()=>()=>{},setTimeout,clearTimeout,setInterval,clearInterval,
     URL,AbortController,Buffer});
   const start = vm.runInContext(source+";startRemoteClient",context);

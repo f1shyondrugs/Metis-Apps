@@ -10,7 +10,7 @@ const { createForegroundRestore } = require('./assistant-focus.cjs');
 
 function createAssistant({
   getServer, getDevice, onOpenChat, onDevices = () => {}, computerOverlay, appearance, hook,
-  hideFromCapture = true, annotationOverlay, onEscape = () => {}, getShortcuts = () => shortcuts.defaults, foreground = createForegroundRestore(),
+  hideFromCapture = true, voiceOverlay, annotationOverlay, onEscape = () => {}, getShortcuts = () => shortcuts.defaults, foreground = createForegroundRestore(),
   captureSources = options => desktopCapturer.getSources(options)
 }) {
   let win, server, opening, ready = false, visible = false, recording = false, capturing = false;
@@ -20,7 +20,7 @@ function createAssistant({
   let regions = [], shaped = false, pointerTimer, blurTimer, pointerIgnored = true, nativeShape = '';
   const channel = 'assistant:gesture', held = new Set();
   const bindings = () => shortcuts.normalize(getShortcuts());
-  const edges = createComputerUseOverlay({ BrowserWindow, screen, globalShortcut, mode: 'voice', hideFromCapture: captureHidden, cancelShortcut: bindings().cancel, onCancel: () => close() });
+  const edges = voiceOverlay || createComputerUseOverlay({ BrowserWindow, screen, globalShortcut, mode: 'voice', hideFromCapture: captureHidden, cancelShortcut: bindings().cancel, onCancel: () => close() });
   edges.setAppearance(currentAppearance);
   const gesture = createToggleGesture(value => {
     if (value === 'start') void open('start').catch(reportError);
