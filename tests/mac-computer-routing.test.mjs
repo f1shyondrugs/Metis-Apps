@@ -53,6 +53,17 @@ test("real utility host and device request/reply route exercise main controller"
   assert.deepEqual((await send({operation:"list_windows"})).result.windows,[]);
   assert.equal(calls.filter(v=>v==="legacy").length,1);
 });
+test("a native window-state failure ends sharing rather than routing input to the desktop",async()=>{
+ const {opts,calls}=setup();
+ opts.loadController=async()=>({chooseLocally:async()=>({grantId:"local"}),revoke(){},
+  async run(){throw Error("Shared window is minimized or its state cannot be verified");}});
+ const broker=createMacSession(opts),scope={};await broker.choose(scope);
+ const result=await broker.route(scope,{operation:"status"});
+ assert.equal(result.available,false);assert.equal(result.mode,"window");
+ assert.equal(broker.state(scope),"stopped");
+ assert.deepEqual((await broker.route(scope,{operation:"list_windows"})).windows,[]);
+ assert.deepEqual(calls,[]);
+});
 test("renderer-loss revocation suppresses in-flight results and queued input",async()=>{
   const {opts}=setup(); let entered, finish;
   const started=new Promise(resolve=>entered=resolve);

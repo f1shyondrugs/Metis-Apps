@@ -35,7 +35,7 @@ loss, lock, suspend and restart invalidate grants. Restriction survives restart.
 
 Capture uses ScreenCaptureKit desktopIndependentWindow, not a crop. Exact AX
 identity uses the optional read-only private symbol _AXUIElementGetWindow; missing
-symbol or denied TCC permissions stop access. Matching never uses titles or focus.
+symbol, minimized/unknown window state or denied TCC permissions stop access. Matching never uses titles or focus.
 Only standard, file-backed document windows in the system TextEdit and Preview
 apps are eligible for input. Other eligible windows are observation-only. This
 positive list avoids guessing whether a generic third-party AX text field is an

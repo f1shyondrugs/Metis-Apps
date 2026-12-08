@@ -46,6 +46,9 @@ struct Target {
     let generation = UUID().uuidString
     func valid() throws {
         try checkSession()
+        guard let minimized = attribute(ax, "AXMinimized") as? Bool, !minimized else {
+            throw Denied("Shared window is minimized or its state cannot be verified")
+        }
         let p = app.processIdentifier
         guard !app.isTerminated, let live = NSRunningApplication(processIdentifier:p),
               live.launchDate == launch, live.bundleIdentifier == bundle,
@@ -118,7 +121,7 @@ final class Session {
                       let launch = app.launchDate, let bundle = app.bundleIdentifier, bundle == owner.bundleIdentifier,
                       let windows = attribute(AXUIElementCreateApplication(owner.processID),"AXWindows") as? [AXUIElement] else { continue }
                 let matches = windows.filter { number($0) == w.windowID && pidOf($0) == owner.processID }
-                guard matches.count == 1 else { continue }
+                guard matches.count == 1, (attribute(matches[0],"AXMinimized") as? Bool) == false else { continue }
                 let t = Target(sc:w,ax:matches[0],app:app,launch:launch,bundle:bundle)
                 choices[t.generation] = t
                 rows.append(["choice":t.generation,"application":owner.applicationName,"title":w.title ?? ""])
