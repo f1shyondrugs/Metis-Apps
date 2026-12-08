@@ -27,7 +27,7 @@ test("macOS computer use loads an in-process library instead of a helper process
   assert.equal(unix.includes("metis-desktop-helper\""), false);
   assert.match(unix, /app\.asar\.unpacked/);
   assert.match(client, /platform === "darwin"/);
-  assert.match(client, /computer-use\.mjs/);
+  assert.match(client, /mac_computer_use/);
   assert.match(String(pkg.dependencies.koffi), /\^2\./);
   const helper = readFileSync(new URL("../desktop/metis-desktop-helper.swift", import.meta.url), "utf8");
   const computerUse = readFileSync(new URL("../desktop/computer-use.mjs", import.meta.url), "utf8");

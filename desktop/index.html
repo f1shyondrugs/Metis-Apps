@@ -91,6 +91,12 @@
           <div class="shortcut-controls"><input id="cancel-shortcut" type="text" value="Esc" readonly aria-describedby="shortcut-help shortcut-error" aria-label="Cancellation shortcut. Click and press a key or combination."><button id="reset-cancel-shortcut" class="text-button" type="button">Reset</button></div>
           <p id="shortcut-status" class="subtle" role="status" aria-live="polite"></p><p id="shortcut-error" class="error-text" role="alert" hidden></p>
         </div>
+        <section id="mac-sharing" class="device-summary permissions-card" aria-label="Computer Use scope" hidden>
+          <div><strong>Computer Use scope</strong><p id="mac-sharing-status" class="subtle" role="status"></p><span id="mac-sharing-error" class="error-text" role="alert"></span></div>
+          <div class="heading-actions"><button type="button" class="text-button" id="mac-choose">Choose window…</button>
+          <button type="button" class="text-button" id="mac-stop">Stop sharing</button>
+          <button type="button" class="text-button" id="mac-desktop">Use full desktop…</button></div>
+        </section>
         <div id="desktop-permissions" class="device-summary permissions-card" hidden><div><strong id="desktop-permissions-title">Desktop permissions</strong><p id="desktop-permissions-summary" class="subtle">Checking Screen Recording and Accessibility…</p></div><div class="heading-actions"><button id="check-permissions" class="text-button" type="button">Check</button><button id="grant-permissions" class="permission-grant" type="button" hidden>Grant</button></div></div>
       </section>
       <section id="paired-settings" class="settings-section" aria-labelledby="connection-title" hidden><h2 id="connection-title">Connection</h2><div class="setting-row"><div><strong id="disconnect-target">Disconnect this device</strong><p class="subtle">Reconnect later with a new pairing code.</p></div><button id="unpair" class="text-button destructive" type="button">Disconnect</button></div><p id="connection-error" class="error-text" role="alert" hidden></p></section>

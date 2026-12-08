@@ -28,7 +28,7 @@ function terminalShell() {
   return shell;
 }
 
-export function startRemoteClient({ config: suppliedConfig, configPath, onEvent = () => {}, desktopGuiAvailable = () => false, nativeNotificationsAvailable = () => false, overlayAnnotationsAvailable = () => false, showNotification, logEvent, receiveNotification: suppliedNotificationReceiver } = {}) {
+export function startRemoteClient({ config: suppliedConfig, configPath, onEvent = () => {}, desktopGuiAvailable = () => false, nativeNotificationsAvailable = () => false, overlayAnnotationsAvailable = () => false, hyprlandHost = () => false, hyprlandCapabilities = () => undefined, showNotification, logEvent, receiveNotification: suppliedNotificationReceiver } = {}) {
   const resolvedPath = configPath || process.env.METIS_REMOTE_CLIENT_CONFIG ||
     path.join(os.homedir(), ".metis-ai", "remote-client.json");
   const config = suppliedConfig || JSON.parse(fs.readFileSync(resolvedPath, "utf8").replace(/^\uFEFF/, ""));
@@ -40,7 +40,7 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
   const emit = (event) => {
     try { return onEvent(event); } catch (error) {
       log("event callback", error?.message || error);
-      if (event.type === "computer_use" || event.type === "desktop_overlay") throw error;
+      if (event.type === "mac_computer_use" || event.type === "computer_use" || event.type === "desktop_overlay") throw error;
     }
   };
   const server = String(config.server || "").replace(/\/+$/, "");
@@ -110,20 +110,9 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
     return url.href;
   }
 
-  let darwinComputerUse;
-
   function runComputerUse(params, signal) {
     if (signal.aborted) return Promise.reject(new Error("Computer Use was cancelled"));
-    // AppKit must load on the Electron main thread. A worker load crashes the app.
-    if (process.platform === "darwin") {
-      const load = darwinComputerUse
-        ? Promise.resolve(darwinComputerUse)
-        : import(unpackedHref("./computer-use.mjs")).then((module) => {
-            darwinComputerUse = module.computerUse;
-            return darwinComputerUse;
-          });
-      return load.then((run) => run(params, { signal }));
-    }
+    if (process.platform === "darwin") throw Error("macOS Computer Use requires the Desktop main process");
     const worker = ensureComputerUseWorker();
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -142,7 +131,7 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
     if (worker) void worker.terminate();
   }
 
-  async function execute(action, params = {}) {
+  async function execute(action, params = {}, transportId) {
     if (action === "get_info") {
       return {
         hostname: os.hostname(),
@@ -154,12 +143,21 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
         uptime: os.uptime(),
       };
     }
+    if (process.platform === "linux" && hyprlandHost() && ["computer_use","desktop_overlay"].includes(action)) {
+      if (!desktopGuiAvailable() || (action==="desktop_overlay" && !overlayAnnotationsAvailable())) throw Error("Native Hyprland capability unavailable");
+      return await onEvent({type:"hyprland_request",action,params,transportId});
+    }
     if (action === "desktop_overlay") {
       if (!desktopGuiAvailable() || !overlayAnnotationsAvailable()) throw new Error("Desktop annotations require an updated desktop app and an interactive display");
       return await emit({ type: "desktop_overlay", params });
     }
     if (action === "computer_use") {
       if (!desktopGuiAvailable()) throw new Error("Computer Use requires an interactive desktop display");
+      if (process.platform === "darwin") {
+        const result = await emit({type:"mac_computer_use",params,transportId});
+        if (!result) throw Error("macOS main-process Computer Use unavailable");
+        return result;
+      }
       const operation = String(params.operation || "");
       const controller = new AbortController();
       computerUseControllers.add(controller);
@@ -297,6 +295,7 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
     emit({ type: "connection", status: "connecting" });
     const current = new WebSocket(wsUrl);
     socket = current;
+    const transportId=randomUUID();
     let authenticated = false;
     let opened = false;
     let socketError = "";
@@ -313,10 +312,10 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
         authenticated = true;
         retryMs = 1_000;
         log("authenticated", message.clientId || "");
-        emit({ type: "connection", status: "online", at: new Date().toISOString() });
-        send({ type: "heartbeat", appearance: true, desktopGui: Boolean(desktopGuiAvailable()), overlayAnnotations: Boolean(overlayAnnotationsAvailable()), nativeNotifications: typeof showNotification === "function" && nativeNotificationsAvailable() === true });
+        emit({ type: "connection", status: "online", transportId, at: new Date().toISOString() });
+        send({ type: "heartbeat", appearance: true, ...(hyprlandHost()?{hyprlandCapabilities:hyprlandCapabilities()}:{}), desktopGui: Boolean(desktopGuiAvailable()), overlayAnnotations: Boolean(overlayAnnotationsAvailable()), nativeNotifications: typeof showNotification === "function" && nativeNotificationsAvailable() === true });
         clearInterval(heartbeatTimer);
-        heartbeatTimer = setInterval(() => send({ type: "heartbeat", appearance: true, desktopGui: Boolean(desktopGuiAvailable()), overlayAnnotations: Boolean(overlayAnnotationsAvailable()), nativeNotifications: typeof showNotification === "function" && nativeNotificationsAvailable() === true }), 20_000);
+        heartbeatTimer = setInterval(() => send({ type: "heartbeat", appearance: true, ...(hyprlandHost()?{hyprlandCapabilities:hyprlandCapabilities()}:{}), desktopGui: Boolean(desktopGuiAvailable()), overlayAnnotations: Boolean(overlayAnnotationsAvailable()), nativeNotifications: typeof showNotification === "function" && nativeNotificationsAvailable() === true }), 20_000);
         clearTimeout(heartbeatTimeout);
         heartbeatTimeout = setTimeout(() => current.terminate(), 75_000);
         return;
@@ -335,7 +334,7 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
       if (message.type !== "request" || typeof message.requestId !== "string" || !authenticated) return;
       emit({ type: "command", status: "running", action: message.action, at: new Date().toISOString() });
       try {
-        const result = await execute(message.action, message.params);
+        const result = await execute(message.action, message.params, transportId);
         if (socket === current) send({ type: "response", requestId: message.requestId, ok: true, result });
         emit({ type: "command", status: "completed", action: message.action, at: new Date().toISOString() });
       } catch (error) {
@@ -369,6 +368,7 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
   connect();
   return {
     cancelComputerUse() {
+      if(process.platform==="darwin")emit({type:"mac_computer_cancel"});
       for (const controller of computerUseControllers) controller.abort();
     },
     stop() {

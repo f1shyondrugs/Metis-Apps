@@ -6,6 +6,10 @@
 /computer-use.mjs
 /computer-use-unix.mjs
 /computer-use-worker.mjs
+/hyprland-session.mjs
+/hyprland-input.mjs
+/metis-hypr-lock
 /metis-desktop-helper
 /metis-desktop-helper.swift
+/metis-window
 /libmetisdesktop.dylib

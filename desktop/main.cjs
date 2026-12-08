@@ -14,6 +14,10 @@ const { execFile } = require("node:child_process");
 const { Worker } = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
 
+if(process.platform==="linux" && process.env.XDG_SESSION_TYPE==="wayland" && process.env.HYPRLAND_INSTANCE_SIGNATURE){
+  const features=new Set((app.commandLine.getSwitchValue("enable-features")||"").split(",").filter(Boolean));
+  features.add("GlobalShortcutsPortal");app.commandLine.appendSwitch("enable-features",[...features].join(","));
+}
 const APP_NAME = "Metis";
 const { createDesktop } = require("./src/main/web-window.cjs");
 const { pairingOrigin, enroll, fetchPairingSnapshot } = require("./src/main/device-pairing.cjs");
@@ -168,6 +172,14 @@ if(process.env.METIS_DESKTOP_TEST_DATA)traceStartup("profile-id-"+require("node:
 let window;
 let tray;
 const sessions = new Map();
+const macSharing = process.platform === "darwin" ? (() => {
+  const {createMacSession,restrictionFile}=require("./src/main/mac-computer-session.cjs");
+  return createMacSession({marker:restrictionFile(path.join(userDataDir,"mac-window-restricted")),
+    loadController:async()=> (await import("./src/native/computer-use-mac-window.mjs")).macWindow,
+    runDesktop:async(p,signal)=>{const mod=await import("./computer-use.mjs");
+      if(signal.aborted)throw Error("Desktop request cancelled");
+      return mod.computerUse(p,{signal});}, changed:()=>broadcast()});
+})() : null;
 const pendingPairings = new Map();
 let sessionRevision = 0;
 let inputOwner;
@@ -185,6 +197,13 @@ function requireSession(origin) {
 }
 let computerUseOverlay;
 let annotationOverlay;
+const isHyprland = process.platform==="linux" && Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE ||
+  process.env.XDG_CURRENT_DESKTOP?.split(":").some(x=>x.toLowerCase()==="hyprland"));
+let hyprHost, hyprCapabilities;
+if(isHyprland && !app.isReady()){
+  const enabled=app.commandLine.getSwitchValue("enable-features").split(",").filter(Boolean);
+  if(!enabled.includes("GlobalShortcutsPortal"))app.commandLine.appendSwitch("enable-features",[...enabled,"GlobalShortcutsPortal"].join(","));
+}
 let overlayPreferences;
 let computerUseCursorTimer;
 let quitting = false;
@@ -198,7 +217,12 @@ const status = { connection: "offline", error: "", update: "", desktopAvailable:
 let desktopProbeTimer;
 async function probeDesktop() {
   try {
-    if (process.platform === "win32") {
+    if (isHyprland) {
+      const probe = await hyprHost?.probe();
+      status.desktopAvailable = probe?.available===true;
+      status.desktopReason = probe?.reason || (status.desktopAvailable ? "" : "Native Hyprland host unavailable");
+      hyprCapabilities = status.desktopAvailable ? probe.capabilities : null;
+    } else if (process.platform === "win32") {
       status.desktopAvailable = screen.getAllDisplays().length > 0;
       status.desktopReason = status.desktopAvailable ? "" : "No interactive display";
     } else {
@@ -208,6 +232,7 @@ async function probeDesktop() {
       status.desktopReason = result.reason || "";
     }
   } catch (error) { status.desktopAvailable = false; status.desktopReason = error.stderr?.trim() || error.message; }
+  if(macSharing && !status.desktopAvailable)macSharing.invalidate();
   for (const session of sessions.values()) session.runtime?.setCapabilities(runtimeCapabilities());
   broadcast();
 }
@@ -234,7 +259,7 @@ function originDataPath(origin) {
 }
 
 function runtimeCapabilities() {
-  return { desktopAvailable: status.desktopAvailable, overlayAnnotations: Boolean(annotationOverlay && status.desktopAvailable), nativeNotifications: screen.getAllDisplays().length > 0 && Notification.isSupported() };
+  return { desktopAvailable: status.desktopAvailable, hyprlandHost:isHyprland, ...(isHyprland?{hyprlandCapabilities:hyprCapabilities}:{}), overlayAnnotations: Boolean(annotationOverlay && status.desktopAvailable && (!isHyprland || hyprCapabilities?.overlay)), nativeNotifications: screen.getAllDisplays().length > 0 && Notification.isSupported() };
 }
 
 function setDesktopShortcuts(value) {
@@ -249,6 +274,7 @@ function setDesktopShortcuts(value) {
 }
 
 function setOverlayCaptureHidden(value) {
+  if(isHyprland){if(value!==false)throw Error("Capture exclusion is unavailable on Hyprland");return false;}
   if (typeof value !== "boolean") throw new TypeError("Capture visibility must be a boolean");
   const previous = overlayPreferences.get();
   try {
@@ -283,7 +309,7 @@ function publicState(server) {
     assistant: assistant?.state(),
     permissionMode: config?.permissionMode || null,
     platform: process.platform,
-    hideOverlayFromCapture: overlayPreferences?.get() ?? true,
+    hideOverlayFromCapture: isHyprland ? false : overlayPreferences?.get() ?? true,
     appearance: currentAppearance,
     cancelShortcut: overlayPreferences?.getCancelShortcut?.() ?? "Escape",
     ...status,
@@ -310,6 +336,7 @@ async function promptMacDesktopPermissions() {
 }
 
 async function desktopPermissionStatus(prompt = false) {
+  if(isHyprland)return hyprHost?.probe() ?? {available:false,reason:"Hyprland host not initialized"};
   if (process.platform === "win32") return { available: true, platform: "win32" };
   if (prompt && process.platform === "darwin") await promptMacDesktopPermissions();
   const { unixComputerUse } = await import(pathToFileURL(path.join(__dirname, "computer-use-unix.mjs")).href);
@@ -352,6 +379,7 @@ async function warnIfDesktopPermissionsMissing() {
 function hubState() {
   const serverRows = require("./src/main/device-servers.cjs").deviceServerRows(
     desktop?.getRecentServers() || [], sessions, os.hostname());
+  if(macSharing) for(const row of serverRows) row.macSharing=macSharing.state(sessions.get(row.origin));
   return { ...publicState(), serverRows };
 }
 
@@ -362,6 +390,8 @@ function broadcast() {
 }
 
 function cancelComputerUse() {
+  hyprHost?.revoke();
+  macSharing?.invalidate(); if(macSharing)broadcast();
   for (const session of sessions.values()) session.runtime?.cancelComputerUse();
   clearInterval(computerUseCursorTimer);
   computerUseCursorTimer = undefined;
@@ -385,6 +415,7 @@ function updateTray() {
     { label: "New Window", click: () => { void showDesktop().then(()=>desktop.newWindow()).catch(error=>{status.error=error.message;broadcast();}); } },
     { label: "Open Desktop Assistant", accelerator: assistant?.state().hotkey || "Control+Shift+Space", registerAccelerator: false, click: () => void assistant?.open() },
     { label: "Open Remote Client Device Settings", click: () => showWindow() },
+    ...(isHyprland?[{label:"Revoke Hyprland desktop access",enabled:Boolean(hyprHost?.owner()),click:cancelComputerUse}]:[]),
     { label: "Screen annotations", submenu: [
       { label: "Clear all annotations", click: () => annotationOverlay?.clearAll() },
       ...(annotationOverlay?.status().displays || []).flatMap(d => d.items.filter(i=>i.type==="card").map(i=>({ label: "Interact: "+d.name+" / "+i.id, click: () => { annotationOverlay.execute({operation:"interact",display_id:d.id,interactive_id:i.id}).catch(error=>{status.error=error.message;broadcast();}); } }))),
@@ -478,6 +509,12 @@ function createWindow() {
   });
   window.webContents.on("will-navigate", event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  if(macSharing) {
+    const lost=()=>macSharing.invalidate();
+    window.webContents.on("render-process-gone",lost);
+    window.webContents.on("destroyed",lost);
+    window.webContents.on("did-start-navigation",(_e,_url,inPlace,main)=>{if(main&&!inPlace)lost()});
+  }
   window.loadFile(path.join(__dirname, "index.html"));
   window.on("close", (event) => {
     if (!quitting) {
@@ -526,6 +563,8 @@ function releasePresentation(session) {
 }
 
 function stopRuntime(session) {
+  hyprHost?.revoke(session); session.hyprTransport=null;
+  macSharing?.invalidate(session);
   ++session.epoch;
   session.runtime?.stop();
   session.runtime = undefined;
@@ -553,8 +592,16 @@ async function startRuntime(session) {
     utilityProcess, config: selected, configPath, capabilities: runtimeCapabilities(),
     receiveNotification: createNotificationReceiver({ config: selected, configPath, available: () => live() && status.desktopAvailable && Notification.isSupported(), show }),
     showNotification: show,
-    onEvent(event) {
+    onEvent: function handleEvent(event) {
       if (!live()) throw Error("Device pairing changed.");
+      if(event.type==="hyprland_request"){
+        return require("./src/main/hyprland-authority.cjs").routeRequest(hyprHost,session,live,event);
+      }
+      if(isHyprland && ["computer_use","desktop_overlay"].includes(event.type))throw Error("Pairing-bound native route required");
+      if(event.type==="mac_computer_use" || event.type==="mac_computer_cancel") {
+        if(!macSharing)throw Error("Device unavailable");
+        return macSharing.event(session,event,phase=>handleEvent({type:"computer_use",phase,operation:event.params.operation,key:event.params.key}));
+      }
       if (event.type === "device_access") { session.status.deviceElevation = event.elevation; broadcast(); return; }
       if (event.type === "desktop_overlay") {
         if (!annotationOverlay) throw Error("Desktop annotations are not available.");
@@ -601,6 +648,11 @@ async function startRuntime(session) {
         return;
       }
       if (event.type !== "connection") return;
+      if(isHyprland){
+        if(event.status!=="online" || session.hyprTransport!==event.transportId)hyprHost?.revoke(session);
+        session.hyprTransport=event.status==="online"?event.transportId:null;
+      }
+      macSharing?.event(session,event);
       if (event.status !== "online") {
         if (inputOwner === session) session.runtime?.cancelComputerUse();
         releasePresentation(session);
@@ -654,6 +706,19 @@ function registerIpc() {
     if (!ownsReplay(event)) throw new Error("Access denied.");
     const replay = onboardingReplay.window;
     setImmediate(() => { if (!replay.isDestroyed()) replay.close(); });
+  });
+  if(macSharing) handle("hub:mac-sharing",async (_event,op,origin,id,revision)=>{
+    if(op==="leave"){macSharing.invalidate();broadcast();return;}
+    const s=requireSession(origin);
+    if(!id || s.config?.clientId!==id || s.revision!==revision)throw Error("Pairing changed");
+    if(op==="stop")macSharing.stop();
+    else if(op==="desktop"){
+      const epoch=s.epoch, generation=macSharing.generation();
+      const {response}=await dialog.showMessageBox(window,{type:"warning",message:"Allow full desktop Computer Use again?",detail:"This removes the device-wide window restriction for all authorized pairings.",buttons:["Cancel","Allow full desktop"],defaultId:0,cancelId:0});
+      if(response===1 && sessions.get(origin)===s && s.epoch===epoch && generation===macSharing.generation() && window && !window.isDestroyed())macSharing.reset();
+    } else if(op==="choose" && s.status.connection==="online" && !s.status.accessMismatch)await macSharing.choose(s,Menu,window);
+    else throw Error("Window sharing unavailable");
+    return hubState();
   });
   handle("hub:replay-onboarding", showOnboardingReplay);
   handle("hub:state", () => ({ ...hubState(), preferredOrigin: deviceSettingsOrigin() }));
@@ -857,6 +922,7 @@ if(process.platform==="win32"){
       onError: () => {}, // Native second-instance/tray activation remains available.
     }) : null;
   app.whenReady().then(async () => {
+    if(macSharing)for(const ev of ["lock-screen","suspend","user-did-resign-active"])require("electron").powerMonitor.on(ev,()=>{macSharing.invalidate();broadcast()});
     app.setAppUserModelId(process.env.METIS_DESKTOP_TEST_DATA ? "ai.metis.remoteclient.test" : "ai.metis.remoteclient");
     if (process.platform === "win32" && process.argv.includes("--updated")) void updateWindow.show("opening");
     try {
@@ -885,11 +951,22 @@ if(process.platform==="win32"){
         setCancelShortcut: value => recover("setCancelShortcut", value),
       };
     }
+    if(isHyprland){
+      const {createHyprlandHost}=await import("./src/main/hyprland-host.mjs");
+      hyprHost=await createHyprlandHost({root:__dirname,binary:path.join(app.isPackaged?process.resourcesPath:__dirname,"metis-hypr-lock"),dialog,globalShortcut,
+        getKey:()=>overlayPreferences.getCancelShortcut(),onCancel:cancelComputerUse,changed:()=>{lastTrayKey="";updateTray();}});
+      annotationOverlay=hyprHost.overlay;
+      const normalize=require("./cancel-shortcut.cjs").normalize;
+      computerUseOverlay={setCancelShortcut:(value,persist)=>{hyprHost.revoke();const key=normalize(value);persist(key);return key;},
+        hide:()=>{},setAppearance:()=>{},suspendCapture:()=>{},resumeCapture:()=>{}};
+      for(const ev of ["lock-screen","suspend","user-did-resign-active"])require("electron").powerMonitor.on(ev,()=>hyprHost.revoke());
+    }else{
     computerUseOverlay = createComputerUseOverlay({ BrowserWindow, screen, globalShortcut, onCancel: cancelComputerUse, hideFromCapture: overlayPreferences.get(), cancelShortcut: overlayPreferences.getCancelShortcut() });
     annotationOverlay = require('./src/main/annotation-overlay.cjs').createAnnotationOverlay({
       BrowserWindow, screen, ipcMain, getServer: () => annotationOwner?.origin || desktop?.getState().server || null,
       appearance: currentAppearance, hideFromCapture: overlayPreferences.get(), onChange: () => { lastTrayKey = ''; updateTray(); }
     });
+    }
     const { createAssistant } = require("./src/main/assistant.cjs");
     assistant = createAssistant({
       getServer: () => desktop?.getState().server || primarySession()?.origin || null,
@@ -897,8 +974,9 @@ if(process.platform==="win32"){
         const session = sessionFor(server);
         return { clientId: session?.status.accessMismatch ? "" : session?.config?.clientId || "", hostname: os.hostname(), platform: process.platform, version: app.getVersion() };
       },
+      ...(isHyprland?{voiceOverlay:{setAppearance(){},hide(){},pulseClick(){},resumeCapture(){},suspendCapture(){},setCancelShortcut(){},setHideFromCapture(){},setVoiceState(){},setVoiceLevel(){},touch(){}}}:{}),
       annotationOverlay, onEscape: () => annotationOverlay?.clearAll(),
-      computerOverlay:computerUseOverlay, appearance:currentAppearance, hideFromCapture:overlayPreferences.get(),
+      computerOverlay:computerUseOverlay, appearance:currentAppearance, hideFromCapture:!isHyprland && overlayPreferences.get(),
       getShortcuts: () => overlayPreferences.getAssistantShortcuts(), onDevices: showWindow,
       onOpenChat: (id,server) => openDesktopChat(id,server)
     });

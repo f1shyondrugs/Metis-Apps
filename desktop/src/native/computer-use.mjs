@@ -186,6 +186,11 @@ function finiteInt(value, label, min = -100000, max = 100000) {
 }
 
 export async function computerUse(params = {}, { signal, platform = process.platform, runUnix = unixComputerUse } = {}) {
+  // Do not normalize a selected-window request into a legacy desktop operation.
+  if (platform === "darwin" && params.mode != null && params.mode !== "desktop") {
+    if (params.mode !== "window" || signal?.aborted) throw new Error("Window mode unavailable or cancelled");
+    return runUnix(params, { signal, platform });
+  }
   const operation = String(params.operation || "");
   const allowed = ["status", "list_windows", "observe", "move", "click", "scroll", "drag", "type", "key", "request_permissions"];
   if (!allowed.includes(operation)) throw new Error("Unsupported computer use operation");
@@ -270,7 +275,7 @@ export async function computerUse(params = {}, { signal, platform = process.plat
     const observationId = randomUUID();
     observations.clear();
     observations.set(observationId, { windowId: payload.windowId, at: Date.now(),
-      geometry: platform !== "win32" ? { x: result.windowX ?? result.x, y: result.windowY ?? result.y,
+      geometry: platform !== "win32" ? { ...(platform === "linux" && result.hyprlandStamp ? { hyprlandStamp: result.hyprlandStamp } : {}), x: result.windowX ?? result.x, y: result.windowY ?? result.y,
         width: result.windowWidth ?? result.coordinateWidth ?? result.width,
         height: result.windowHeight ?? result.coordinateHeight ?? result.height } : undefined,
       display: wholeDisplay ? { x: result.x, y: result.y, width: coordinateWidth, height: coordinateHeight } : undefined,

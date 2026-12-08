@@ -39,6 +39,9 @@ jobs:
         run: test "v$(node -p "require('./desktop/package.json').version")" = "${{ github.ref_name }}"
       # Native dependencies include Node-API prebuilds. Electron tests below load
       # the shipped bindings and start the Linux hook in the isolated Xvfb display.
+      - name: Prepare Linux lock notifier build tools
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libwayland-bin pkg-config
       - name: Install dependencies
         run: npm ci --prefix desktop
       - name: Generate icons from the canonical Metis M
@@ -69,6 +72,10 @@ jobs:
         run: |
           archive="$GITHUB_WORKSPACE/desktop/dist/mac-arm64/Metis.app/Contents/Resources/app.asar"
           test -f "$archive"
+          # Start the shipped ARM helper without prompting for TCC or sharing any window.
+          helper="$(dirname "$archive")/metis-window"
+          test -x "$helper"
+          printf '%s\n' '{"op":"revoke"}' | "$helper" | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{if(JSON.parse(s).ok!==true)process.exit(1)})"
           env -i PATH="$PATH" HOME="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP" SHELL=/bin/zsh TERM=xterm-256color METIS_TEST_MAC_HISTORY=1 node --preserve-symlinks desktop/tests/terminal-history.cjs "$archive"
       - name: Verify Windows install, background operation and uninstall
         if: matrix.platform == 'windows'
