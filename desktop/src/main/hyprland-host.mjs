@@ -3,13 +3,15 @@ import {promisify} from "node:util";
 import path from "node:path";
 import {showHyprlandOverlay} from "./hyprland-point.mjs";
 import authorityLib from "./hyprland-authority.cjs";
+import peerLib from "./hyprland-peer.cjs";
+import controllerLib from "./hyprland-controller.cjs";
 import {pathToFileURL} from "node:url";
 const run=promisify(execFile);
 
 export async function createHyprlandHost({root,binary,dialog,globalShortcut,getKey,changed,onCancel}) {
   const {hyprlandUse,hyprlandEnv}=await import(pathToFileURL(path.join(root,"hyprland-session.mjs")).href);
   const {computerUse}=await import(pathToFileURL(path.join(root,"computer-use.mjs")).href);
-  const options={env:process.env,run};
+  const options={env:process.env,run,getPeerFacts:peerLib.getHyprlandPeerFacts,verifyController:controllerLib.verifySessionController};
   const nativeEnv=hyprlandEnv(process.env);
   const inspect=signal=>hyprlandUse({operation:"inspect"},{...options,signal});
   let accelerator;

@@ -15,11 +15,16 @@ test("reject uncertain transforms, overlaps, rounding, mirror and sleeping outpu
 });
 function fixture(){
  const env={XDG_SESSION_TYPE:"wayland",XDG_SESSION_ID:"5",XDG_SEAT:"seat0",XDG_RUNTIME_DIR:"/run/user/1000",WAYLAND_DISPLAY:"wayland-1",HYPRLAND_INSTANCE_SIGNATURE:"fixture"};
- const f={epoch:"v1",locked:false,actions:[],monitor:{...monitor},focus:client};
+ const f={env,epoch:"v1",locked:false,actions:[],queries:[],monitor:{...monitor},focus:client};
  const run=async(cmd,args)=>{
    let stdout;
-   if(cmd==="loginctl" && args[0]==="show-seat")stdout=f.activeSeat??"5";
-   else if(cmd==="loginctl")stdout="Id=5\nUser=1000\nSeat=seat0\nActive=yes\nState=active\nType=wayland\nRemote=no\nLockedHint="+(f.locked?"yes":"no");
+   f.queries.push([cmd,...args]);
+   if(cmd==="loginctl" && args[0]==="show-user")stdout="5";
+   else if(cmd==="loginctl" && args[0]==="show-seat")stdout=f.activeSeat??"5";
+   else if(cmd==="loginctl"){
+     assert.equal(args[1],"5","ask logind about only the witnessed session, not self/auto");
+     stdout=Object.entries({Id:"5",User:"1000",Seat:"seat0",Active:"yes",State:"active",Type:"wayland",Remote:"no",LockedHint:f.locked?"yes":"no",...f.session}).map(([k,v])=>k+"="+v).join("\n");
+   }
    else if(cmd==="busctl")stdout='o "/org/freedesktop/login1/session/_35"';
    else if(cmd==="grim"){stdout=Buffer.alloc(32);Buffer.from("89504e470d0a1a0a","hex").copy(stdout);stdout.writeUInt32BE(400,16);stdout.writeUInt32BE(240,20);f.onCapture?.();}
    else if(cmd==="wlrctl" && args[0]==="-v")stdout="wlrctl 0.2.2";
@@ -32,9 +37,47 @@ function fixture(){
    else stdout=JSON.stringify(({locked:f.compositorLock??{locked:false},instances:[{instance:"fixture",wl_socket:"wayland-1",pid:123}],clients:[client],monitors:[f.monitor],activewindow:f.focus})[args.at(-1)]);
    return {stdout};
  };
- f.use=p=>hyprlandUse(p,{env,run,signal:new AbortController().signal,authority:async()=>{f.grantCalls=(f.grantCalls||0)+1;return {allowed:!f.denied,epoch:f.epoch}},system:{uid:1000,euid:1000,lstat:async()=>({isSocket:()=>true,uid:1000,ino:10,dev:1})}});
+ f.use=p=>hyprlandUse(p,{env,run,getPeerFacts:f.peerFacts,verifyController:f.controller,signal:new AbortController().signal,authority:async()=>{f.grantCalls=(f.grantCalls||0)+1;return {allowed:!f.denied,epoch:f.epoch}},system:{uid:1000,euid:1000,lstat:async()=>({isSocket:()=>true,uid:1000,ino:10,dev:1})}});
  return f;
 }
+const desktopFacts = overrides => ({clientSession:null,compositorSession:"5",userManager:true,clientOnDisplay:true,generation:"123:1024",...overrides});
+test("app started by the user manager resolves its own connected Hyprland display without session hints or self",async()=>{
+ const f=fixture();delete f.env.XDG_SESSION_ID;delete f.env.XDG_SEAT;delete f.env.XDG_SESSION_TYPE;
+ f.peerFacts=async options=>{assert.deepEqual(options,{uid:1000,sig:"fixture",display:"wayland-1",pid:123});return desktopFacts();};
+ f.controller=()=>assert.fail("direct compositor session needs no secondary lookup");
+ const state=await f.use({operation:"inspect"});
+ assert.equal(state.identity.session,"5");assert.equal(state.identity.seat,"seat0");assert.equal(state.identity.generation,"123:1024");
+ assert.ok(!f.queries.some(q=>q.includes("self") || q.includes("auto") || q.includes("show-user")));
+ assert.equal(f.grantCalls,undefined);
+ const capture=await f.use({operation:"observe",windowId:"257"});
+ f.peerFacts=async()=>desktopFacts({generation:"123:2048"});
+ await assert.rejects(f.use({operation:"key",windowId:"257",key:"Tab",expectedGeometry:{hyprlandStamp:capture.hyprlandStamp}}),/stale/);
+ assert.equal(f.actions.length,0);
+});
+test("both outside login scopes need the exact compositor's verified logind controller",async()=>{
+ for(const provided of [true,false]){
+   const f=fixture();if(!provided)delete f.env.XDG_SESSION_ID;
+   f.peerFacts=async()=>desktopFacts({compositorSession:null});
+   let verified=0;f.controller=async ({id,uid,pid})=>{assert.deepEqual([id,uid,pid],["5",1000,123]);verified++;return true;};
+   assert.equal((await f.use({operation:"status"})).available,true);assert.equal(verified,1);
+   assert.equal(f.queries.some(q=>q.includes("show-user")),!provided);
+   f.controller=async()=>false;assert.equal((await f.use({operation:"status"})).available,false);
+   f.controller=undefined;assert.equal((await f.use({operation:"status"})).available,false);
+   assert.equal(f.grantCalls,undefined);
+ }
+});
+test("unassigned is not the same as conflicting, locked, remote, or unverified",async()=>{
+ for(const [facts,patch] of [
+   [{userManager:false},{}],[{clientOnDisplay:false},{}],[{clientSession:"7"},{}],[{compositorSession:"auto"},{}],
+   [{},{Remote:"yes"}],[{},{Type:"x11"}],[{},{User:"1001"}],[{},{Seat:"seat1"}],[{},{LockedHint:"yes"}],[{},{Active:"no"}],
+ ]){
+   const f=fixture();f.peerFacts=async()=>desktopFacts(facts);f.session=patch;f.controller=()=>assert.fail("no guessing another session");
+   assert.equal((await f.use({operation:"status"})).available,false);
+   await assert.rejects(f.use({operation:"list_windows"}));assert.equal(f.grantCalls,undefined);
+ }
+ const f=fixture();f.peerFacts=()=>{throw Error("Session lookup failed");};
+ assert.equal((await f.use({operation:"status"})).available,false);assert.ok(!f.queries.some(q=>q.includes("show-user")));
+});
 test("status and request_permissions discover readiness without touching consent",async()=>{
  const f=fixture();f.denied=true;
  for(const operation of ["status","request_permissions"]){const s=await f.use({operation});assert.equal(s.available,true);assert.equal(s.consentRequired,true);}

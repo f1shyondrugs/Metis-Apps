@@ -201,6 +201,8 @@ const isHyprland = process.platform==="linux" && Boolean(process.env.HYPRLAND_IN
   process.env.XDG_CURRENT_DESKTOP?.split(":").some(x=>x.toLowerCase()==="hyprland"));
 let hyprHost, hyprCapabilities;
 if(isHyprland && !app.isReady()){
+  // The local consent surface must connect to the same compositor as the tools.
+  if(process.env.WAYLAND_DISPLAY && !app.commandLine.hasSwitch("ozone-platform")) app.commandLine.appendSwitch("ozone-platform","wayland");
   const enabled=app.commandLine.getSwitchValue("enable-features").split(",").filter(Boolean);
   if(!enabled.includes("GlobalShortcutsPortal"))app.commandLine.appendSwitch("enable-features",[...enabled,"GlobalShortcutsPortal"].join(","));
 }

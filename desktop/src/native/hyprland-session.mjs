@@ -34,7 +34,54 @@ export function hyprlandEnv(env=process.env) {
   return {...Object.fromEntries(["XDG_RUNTIME_DIR","WAYLAND_DISPLAY","XDG_SESSION_TYPE","XDG_SESSION_ID","XDG_SEAT","HYPRLAND_INSTANCE_SIGNATURE"].filter(k=>env[k]).map(k=>[k,env[k]])),
     PATH:"/usr/bin:/bin",LC_ALL:"C",DBUS_SYSTEM_BUS_ADDRESS:"unix:path=/run/dbus/system_bus_socket"};
 }
-export async function hyprlandUse(p,{env,signal,run,authority,onInput,system={uid:process.getuid(),euid:process.geteuid(),lstat}}) {
+// An explicit, verified session ID is required; never resolve loginctl's special aliases.
+const sessionId = value => safe(value) && value !== "self" && value !== "auto";
+
+async function verifiedLogin(call, peer, env, uid, pid, verifyController) {
+  need(peer && (peer.clientSession === null || sessionId(peer.clientSession)) &&
+    (peer.compositorSession === null || sessionId(peer.compositorSession)), "Invalid logind session identity");
+  if (peer.clientSession === null) {
+    need(peer.userManager === true, "Metis is not running in a local login or its user manager");
+    need(peer.clientOnDisplay === true, "Metis is not connected to this Hyprland display. Start the AppImage with --ozone-platform=wayland.");
+  }
+  if (peer.clientSession && peer.compositorSession)
+    need(peer.clientSession === peer.compositorSession, "Metis and Hyprland belong to different logins");
+  let id = peer.compositorSession || peer.clientSession;
+  if (!peer.compositorSession) {
+    // A user-managed compositor may not be a member of a login scope either.
+    // The hint only locates a candidate, never authorizes selecting it.
+    id ||= env.XDG_SESSION_ID || (await call("loginctl",["show-user",String(uid),"-p","Display","--value"])).trim();
+    need(sessionId(id) && typeof verifyController === "function" &&
+      await verifyController({id,uid,pid,call}) === true, "Hyprland could not be tied to the active local login's device controller");
+  }
+  need(sessionId(id) && (!env.XDG_SESSION_ID || env.XDG_SESSION_ID === id), "Desktop login ID changed");
+  const props = ["Id","User","Seat","Active","State","Type","Remote","LockedHint"];
+  const output = await call("loginctl",["show-session",id,...props.flatMap(k=>["-p",k])]);
+  const rows = output.trim().split("\n").map(line=>line.split("="));
+  need(rows.length===props.length && rows.every(([k,v,...extra])=>props.includes(k) && v && !extra.length) &&
+    new Set(rows.map(([k])=>k)).size===props.length, "Incomplete logind desktop state");
+  const s = Object.fromEntries(rows);
+  need(s.Id===id && s.User===String(uid) && safe(s.Seat) && (!env.XDG_SEAT || env.XDG_SEAT===s.Seat) &&
+    s.Active==="yes" && s.State==="active" && s.Type==="wayland" && s.Remote==="no" && s.LockedHint==="no",
+    "Session inactive, changed, or locked");
+  need((await call("loginctl",["show-seat",s.Seat,"-p","ActiveSession","--value"])).trim()===id,
+    "Seat active session changed");
+  return s;
+}
+
+// A standalone probe outside Electron has no GUI peer witness. It retains
+// direct PID-to-login binding and may never use the user-manager fallback.
+async function directPeer(call, pid, hint) {
+  need(sessionId(hint), "No directly bound Hyprland login; use the Metis desktop client");
+  const manager = ["--system","call","org.freedesktop.login1","/org/freedesktop/login1","org.freedesktop.login1.Manager"];
+  const byPid = p => call("busctl",[...manager,"GetSessionByPID","u",String(p)]);
+  const [ours, theirs, named] = await Promise.all([byPid(process.pid),byPid(pid),call("busctl",[...manager,"GetSession","s",hint])]);
+  need(/^o "\/org\/freedesktop\/login1\/session\/[A-Za-z0-9_]+"$/.test(ours.trim()) &&
+    ours.trim()===theirs.trim() && ours.trim()===named.trim(), "Cannot establish direct membership in the Hyprland login");
+  return {clientSession:hint,compositorSession:hint};
+}
+
+export async function hyprlandUse(p,{env,signal,run,authority,onInput,getPeerFacts,verifyController,system={uid:process.getuid(),euid:process.geteuid(),lstat}}) {
   const {operation:op}=p;
   // Do not let DBUS_SYSTEM_BUS_ADDRESS, LD_PRELOAD, PATH or an inherited Wayland fd
   // substitute a different authority. Only the identity hints survive; each is verified.
@@ -47,30 +94,25 @@ export async function hyprlandUse(p,{env,signal,run,authority,onInput,system={ui
     need(right,"Unsupported Hyprland operation");
     const uid=system.uid, sig=env.HYPRLAND_INSTANCE_SIGNATURE, display=env.WAYLAND_DISPLAY;
     need(!inheritedFd,"Inherited Wayland file descriptor is unsupported");
-    need(uid!==0 && system.euid===uid && env.XDG_SESSION_TYPE==="wayland" && safe(sig) && safe(display)
-      && safe(env.XDG_SESSION_ID) && safe(env.XDG_SEAT) && env.XDG_RUNTIME_DIR==="/run/user/"+uid,"Not a local Hyprland desktop session");
+    need(uid!==0 && system.euid===uid && (!env.XDG_SESSION_TYPE || env.XDG_SESSION_TYPE==="wayland") && safe(sig) && safe(display)
+      && (!env.XDG_SESSION_ID || sessionId(env.XDG_SESSION_ID)) && (!env.XDG_SEAT || safe(env.XDG_SEAT)) && env.XDG_RUNTIME_DIR==="/run/user/"+uid,"Not a local Hyprland desktop session");
     const call=async(cmd,args,encoding="utf8")=>(await run(cmd,args,{encoding,env,signal,timeout:3500,maxBuffer:32*1024*1024})).stdout;
     const hypr=async(query)=>JSON.parse(await call("hyprctl",["-i",sig,"-j",query]));
     const snapshot=async()=>{
       signal?.throwIfAborted();
-      const session=Object.fromEntries((await call("loginctl",["show-session","self","-p","Id","-p","User","-p","Seat","-p","Active","-p","State","-p","Type","-p","Remote","-p","LockedHint"])).trim().split("\n").map(s=>s.split("=")));
-      need(session.Id===env.XDG_SESSION_ID && session.User===String(uid) && session.Seat===env.XDG_SEAT &&
-        session.Active==="yes" && session.State==="active" && session.Type==="wayland" && session.Remote==="no" &&
-        session.LockedHint==="no","Session inactive, changed, or locked");
-      need((await call("loginctl",["show-seat",session.Seat,"-p","ActiveSession","--value"])).trim()===session.Id,"Seat active session changed");
       const instances=JSON.parse(await call("hyprctl",["-j","instances"]));
       const matches=instances.filter(i=>i.instance===sig && i.wl_socket===display && int(i.pid) && i.pid>0);
       need(matches.length===1,"Compositor identity unavailable");
-      const logindPid=async pid=>(await call("busctl",["--system","call","org.freedesktop.login1","/org/freedesktop/login1","org.freedesktop.login1.Manager","GetSessionByPID","u",String(pid)])).trim();
-      const owner=await logindPid(process.pid);
-      need(/^o "\/org\/freedesktop\/login1\/session\/[A-Za-z0-9_]+"$/.test(owner) && owner===await logindPid(matches[0].pid),"Compositor belongs to another session");
+      const pid=matches[0].pid;
+      const peer=getPeerFacts ? await getPeerFacts({uid,sig,display,pid}) : await directPeer(call,pid,env.XDG_SESSION_ID);
+      const session=await verifiedLogin(call,peer,env,uid,pid,verifyController);
       const sockets=[];
       for(const file of [display,path.join("hypr",sig,".socket.sock")]){
         const s=await system.lstat(path.join(env.XDG_RUNTIME_DIR,file));
         need(s.isSocket() && s.uid===uid,"Unexpected desktop socket");
         sockets.push([s.dev,s.ino]);
       }
-      const identity={uid,session:session.Id,seat:session.Seat,sig,display,pid:matches[0].pid,sockets};
+      const identity={uid,session:session.Id,seat:session.Seat,sig,display,pid,sockets,...(getPeerFacts && {generation:peer.generation})};
       const locked=await call("hyprctl",["-i",sig,"-j","locked"]);
       // Match the exact one-field JSON fact, including rejection of duplicate keys.
       need(/^[ \t\r\n]*\{[ \t\r\n]*"locked"[ \t\r\n]*:[ \t\r\n]*false[ \t\r\n]*\}[ \t\r\n]*$/.test(locked),"Compositor locked or lock state unavailable");
