@@ -10,7 +10,7 @@ const { verifyMetisServer } = require('./server-verification.cjs');
 const shellPath = path.join(ROOT, 'ui', 'index.html');
 const shellUrl = pathToFileURL(shellPath).href;
 
-async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, onPresence = () => {}, onPresenceFocus = () => {}, onDiscordSettings = () => null, onOpenDiscordSettings = () => {}, shouldHide = () => false, initialServer } = {}) {
+async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onDeviceLogs = () => [], onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, onPresence = () => {}, onPresenceFocus = () => {}, onDiscordSettings = () => null, onOpenDiscordSettings = () => {}, shouldHide = () => false, initialServer } = {}) {
   let server = initialServer ? normalizeServer(initialServer) : null;
   let serverConfigured=Boolean(initialServer);
   let api, menu;
@@ -201,6 +201,10 @@ async function createDesktopWindow({ recentServers, registerHandlers, onChanged 
       if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
           !sameOrigin(event.senderFrame.url, server)) throw new Error('Access denied.');
       return onDeviceState(server);
+    },
+    'desktop:device-logs': event => {
+      assertRemote(event);
+      return onDeviceLogs(server);
     },
     'desktop:shortcut-capture': (event,value) => {
       const contents = view?.webContents;

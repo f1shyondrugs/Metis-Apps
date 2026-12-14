@@ -25,6 +25,7 @@ const { createDesktop } = require("./src/main/web-window.cjs");
 const { pairingOrigin, enroll, fetchPairingSnapshot } = require("./src/main/device-pairing.cjs");
 const { createAdminController, attachAdminRuntime } = require("./src/device/admin-controller.cjs");
 const { serverArgument } = require("./src/main/recent-servers.cjs");
+const { createDeviceLogHistory } = require("./src/main/device-log-history.cjs");
 let desktop;
 let desktopOpening;
 let deviceSettingsWorkspace;
@@ -49,7 +50,7 @@ function openDiscordSettings() {
 }
 async function showDesktop({ preferVisible = false } = {}) {
   if (!desktop || desktop.win.isDestroyed()) {
-    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onPresence: (workspace, value) => discordPresence?.report(workspace, value), onPresenceFocus: workspace => discordPresence?.focus(workspace), onDiscordSettings: patch => patch === undefined ? discordPresence?.snapshot() ?? null : discordPresence?.setSettings(patch) ?? null, onOpenDiscordSettings: openDiscordSettings, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
+    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onDeviceLogs: server => sessionFor(server)?.logs.snapshot() ?? [], onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onPresence: (workspace, value) => discordPresence?.report(workspace, value), onPresenceFocus: workspace => discordPresence?.focus(workspace), onDiscordSettings: patch => patch === undefined ? discordPresence?.snapshot() ?? null : discordPresence?.setSettings(patch) ?? null, onOpenDiscordSettings: openDiscordSettings, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
       .then(value => { desktop = value; return value; }).finally(() => { desktopOpening = null; });
     await desktopOpening;
     // Creating the native window already presents it. A Close delivered
@@ -266,7 +267,7 @@ const credentialStore = createCredentialStore({ file: configPath(), safeStorage 
 function makeSession(origin, { config, error }) {
   const mismatch = process.platform === "win32" && getWindowsElevation() !== "user";
   const approval = process.platform === "win32" && config?.permissionMode === "admin";
-  return { origin, config, revision: ++sessionRevision, epoch: 0, status: {
+  return { origin, config, revision: ++sessionRevision, epoch: 0, logs: createDeviceLogHistory(), status: {
     connection: error ? "error" : "offline", accessMismatch: mismatch || approval,
     error: error || (mismatch ? "Windows process rights could not be verified. Device access is paused." : ""),
   } };
@@ -612,6 +613,7 @@ async function startRuntime(session) {
   const configPath = originDataPath(session.origin);
   const show = notification => live() && showNativeNotification({ Notification, openChat: (id, server) => { if (live()) return openDesktopChat(id, server); }, server: session.origin, notification });
   session.status.connection = "connecting";
+  session.logs.record("connecting");
   session.status.error = "";
   session.status.deviceElevation = null;
   session.runtime = startHost({
@@ -685,6 +687,7 @@ async function startRuntime(session) {
       }
       const previous = session.status.connection;
       session.status.connection = event.status;
+      session.logs.record(event.status);
       session.status.error = event.error || "";
       if (event.status === "online" && previous === "offline" && Notification.isSupported()) {
         new Notification({ title: APP_NAME, body: "Connection restored" }).show();
@@ -700,6 +703,7 @@ async function startOrReport(session) {
   catch (error) {
     if (sessions.get(session.origin) === session && !quitting) {
       Object.assign(session.status, { connection: "error", error: error.message });
+      session.logs.record("error");
       broadcast();
     }
   }

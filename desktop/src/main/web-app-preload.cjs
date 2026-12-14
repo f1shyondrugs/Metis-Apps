@@ -13,6 +13,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('metisApp', Object.free
   },
   checkUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
   deviceState: () => ipcRenderer.invoke('desktop:device-state'),
+  deviceLogs: () => ipcRenderer.invoke('desktop:device-logs'),
   onboardingContext: () => ipcRenderer.invoke('desktop:onboarding-context'),
   openServerSettings: () => ipcRenderer.invoke('desktop:open-server-settings'),
   requestDesktopPermissions: () => ipcRenderer.invoke('desktop:request-desktop-permissions'),
