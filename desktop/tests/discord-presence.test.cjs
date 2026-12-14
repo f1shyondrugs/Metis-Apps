@@ -101,7 +101,7 @@ test('small icon modes, button and timer', () => {
   assert.equal(describe({ settings: { ...presence.DEFAULTS, smallIcon: 'off' } }).smallImage, '');
   const activity = presence.toActivity(describe());
   assert.deepEqual(activity.buttons, [{ label: 'Get Metis', url: 'https://metis.f1shy312.com' }]);
-  assert.equal(activity.assets.large_image, 'https://metis.f1shy312.com/discord/logo.png');
+  assert.equal(activity.assets.large_image, 'https://metis.f1shy312.com/discord/v2/logo.png');
   assert.deepEqual(activity.timestamps, { start: 1000 });
   const bare = presence.toActivity(describe({ settings: { ...presence.DEFAULTS, showButton: false, showElapsed: false } }));
   assert.equal(bare.buttons, undefined);
@@ -197,6 +197,9 @@ test('the most recently used window drives the card', t => {
   assert.equal(client.snapshot().preview.details, 'Planning the calendar');
   client.report('b', null);
   assert.equal(client.snapshot().preview.details, 'Writing notes');
+  client.focus('c'); // focused while its page is still loading
+  client.report('c', { context: { view: 'automations' } });
+  assert.equal(client.snapshot().preview.details, 'Building automations');
 });
 
 test('an explicit null clears a stored chat or stats without touching the other', t => {

@@ -10,7 +10,8 @@ const { randomUUID } = require('node:crypto');
 const DEFAULT_APPLICATION_ID = '1581282850584662029';
 const PRODUCT_URL = 'https://metis.f1shy312.com';
 // Images live on the public product site so the user's own server is never named.
-const IMAGE_BASE = PRODUCT_URL + '/discord/';
+// Discord caches them by URL: change the folder whenever the artwork changes.
+const IMAGE_BASE = PRODUCT_URL + '/discord/v2/';
 const TICK_MS = 5000;
 const CYCLE_MS = 20000;
 const RECONNECT_MS = 30000;
@@ -231,6 +232,7 @@ function createDiscordPresence({
   }
 
   const reports = new Map(); // window -> { context, stats }, most recently used last
+  let focused = null; // may be focused before its page has reported anything
   let socket = null;
   let ready = false;
   let connecting = false;
@@ -403,6 +405,7 @@ function createDiscordPresence({
         if (value?.context === null) delete next.context;
         if (value?.stats === null) delete next.stats;
         if (reports.has(key)) reports.set(key, next); // Background windows keep their place.
+        else if (key === focused) reports.set(key, next);
         else {
           const ordered = [...reports];
           reports.clear();
@@ -413,6 +416,7 @@ function createDiscordPresence({
       update();
     },
     focus(key) {
+      focused = key;
       const entry = reports.get(key);
       if (!entry) return;
       reports.delete(key);
