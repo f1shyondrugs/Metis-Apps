@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https://metis.f1shy312.com http://127.0.0.1:*">
+  <title>Metis — Discord status</title>
+  <link rel="stylesheet" href="./discord.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Discord status</h1>
+        <p id="status" class="muted" role="status">Loading…</p>
+      </div>
+      <label class="switch"><span class="visually-hidden">Show status on Discord</span><input id="enabled" type="checkbox" role="switch"><span aria-hidden="true"></span></label>
+    </header>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section class="preview" aria-label="Status preview">
+      <div class="card">
+        <div class="art"><img id="large" alt="Metis" width="84" height="84"><img id="small" alt="" width="30" height="30" hidden></div>
+        <div class="lines">
+          <strong>Metis</strong>
+          <p id="details"></p>
+          <p id="state"></p>
+          <p id="elapsed" class="muted"></p>
+        </div>
+      </div>
+      <p id="button" class="get" hidden></p>
+    </section>
+    <p id="note" class="muted small" hidden></p>
+
+    <div class="segmented" role="group" aria-label="Preview state">
+      <button type="button" data-state="chat">Chat</button>
+      <button type="button" data-state="notes">Notes</button>
+      <button type="button" data-state="calendar">Calendar</button>
+      <button type="button" data-state="automations">Automations</button>
+      <button type="button" data-state="sleep">Sleep</button>
+    </div>
+
+    <fieldset>
+      <legend>Chat line</legend>
+      <div class="chips">
+        <button type="button" data-key="showModel">Model</button>
+        <button type="button" data-key="showThinking">Thinking</button>
+        <button type="button" data-key="showFast">Fast</button>
+      </div>
+      <p class="muted small">Ultracode is not a model option in Metis, so it has no toggle.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Second line</legend>
+      <div class="chips">
+        <button type="button" data-key="showAgents">Agents</button>
+        <button type="button" data-key="showTokensToday">Today</button>
+        <button type="button" data-key="showTokensWeek">7 days</button>
+        <button type="button" data-key="showTokensMonth">30 days</button>
+      </div>
+      <p class="muted small">Changes every 20 seconds on Discord. Entries at 0 are skipped.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Card</legend>
+      <div class="chips">
+        <button type="button" data-key="showElapsed">Timer</button>
+        <button type="button" data-key="showButton">Button</button>
+        <button type="button" data-key="showSectionNames">Section names</button>
+        <button type="button" data-key="sleepMode">Sleep mode</button>
+      </div>
+      <p class="muted small">Sleep mode shows when the screen is locked or idle for 10 minutes.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Small icon</legend>
+      <div class="segmented">
+        <button type="button" data-icon="section">Section icon</button>
+        <button type="button" data-icon="provider">Provider logo</button>
+        <button type="button" data-icon="off">Off</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><label for="application-id">Application ID</label></legend>
+      <input id="application-id" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="application-id-hint">
+      <p id="application-id-hint" class="muted small">Leave empty to use the Metis application.</p>
+    </fieldset>
+
+    <p class="muted small privacy">Chat titles, prompts, project names, server addresses and device names are never sent.</p>
+  </main>
+  <script src="./discord.js"></script>
+</body>
+</html>

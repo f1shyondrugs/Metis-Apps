@@ -123,6 +123,10 @@ function hoverText(settings, stats) {
   return parts.length ? parts.join(' · ') + ' tokens' : 'Metis';
 }
 
+// Stand-ins for the settings preview while Metis has not reported anything yet.
+const EXAMPLE_CONTEXT = Object.freeze({ view: 'chat', provider: 'claude-code', model: 'Claude Opus', thinking: 'High', fast: true });
+const EXAMPLE_STATS = Object.freeze({ runningAgents: 2, tokensToday: 1200000, tokensWeek: 8400000, tokensMonth: 31000000 });
+
 // Pure description of the card, shared by Discord updates and the settings preview.
 function describe({ settings, context, stats, environment = {}, now = 0, startedAt = 0 }) {
   let section = context?.view || 'chat';
@@ -380,9 +384,25 @@ function createDiscordPresence({
 
   if (settings.enabled) start();
 
+  // The card as it would look in one state, built by the same code that talks to Discord.
+  function preview(state = 'chat') {
+    const { context = null, stats = null } = current();
+    const counted = Boolean(stats && Object.values(stats).some(Boolean));
+    const shown = { ...(context || EXAMPLE_CONTEXT) };
+    if (state !== 'sleep') shown.view = state;
+    const numbers = counted ? stats : EXAMPLE_STATS;
+    const card = describe({ settings, context: shown, stats: numbers, environment: { sleeping: state === 'sleep' }, now: now(), startedAt });
+    return {
+      settings: { ...settings }, status, problem, imageBase, card,
+      lines: card.section === 'sleep' ? [] : secondLines(settings, numbers),
+      example: { activity: !context, stats: !counted },
+    };
+  }
+
   return {
     getSettings: () => ({ ...settings }),
     snapshot,
+    preview,
     setSettings(patch) {
       if (!patch || typeof patch !== 'object') throw new TypeError('Invalid Discord settings.');
       const previous = settings;

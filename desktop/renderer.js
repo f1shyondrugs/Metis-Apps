@@ -527,6 +527,9 @@ byId("check-updates").addEventListener("click", async () => {
   catch (error) { byId("update-label").textContent = ""; showHubError(error.message || "Could not check for updates."); }
   finally { button.disabled = false; }
 });
+byId("open-discord-settings").addEventListener("click", () => {
+  void window.metis.openDiscordSettings().catch(error => showHubError(error.message || "Could not open the Discord settings."));
+});
 byId("replay-onboarding").addEventListener("click", async () => {
   const button = byId("replay-onboarding"), error = byId("replay-error");
   button.disabled = true;

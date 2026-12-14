@@ -8,6 +8,7 @@ const { autoUpdater } = require("electron-updater");
 const { createCredentialStore } = require("./credential-store.cjs");
 const { createOverlayPreferences } = require("./overlay-preferences.cjs");
 const { createDiscordPresence } = require("./src/main/discord-presence.cjs");
+const { createDiscordWindow } = require("./src/main/discord-window.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -30,6 +31,7 @@ let deviceSettingsWorkspace;
 let onboardingReplay;
 let assistant;
 let discordPresence;
+let discordWindow;
 let lastAppFocus = Date.now();
 function presenceEnvironment() {
   const idle = require("electron").powerMonitor.getSystemIdleState(600);
@@ -42,15 +44,12 @@ function presenceEnvironment() {
     background: !windows.some(entry => entry.isVisible() && !entry.isMinimized()) || Date.now() - lastAppFocus > 60_000,
   };
 }
-async function openDiscordSettings() {
-  await showDesktop({ preferVisible: true });
-  await desktop?.initialLoad;
-  const view = desktop?.getView()?.webContents;
-  if (view && !view.isDestroyed()) view.send("desktop:open-discord-settings");
+function openDiscordSettings() {
+  if (!quitting) discordWindow?.open();
 }
 async function showDesktop({ preferVisible = false } = {}) {
   if (!desktop || desktop.win.isDestroyed()) {
-    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onPresence: (workspace, value) => discordPresence?.report(workspace, value), onPresenceFocus: workspace => discordPresence?.focus(workspace), onDiscordSettings: patch => patch === undefined ? discordPresence?.snapshot() ?? null : discordPresence?.setSettings(patch) ?? null, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
+    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onPresence: (workspace, value) => discordPresence?.report(workspace, value), onPresenceFocus: workspace => discordPresence?.focus(workspace), onDiscordSettings: patch => patch === undefined ? discordPresence?.snapshot() ?? null : discordPresence?.setSettings(patch) ?? null, onOpenDiscordSettings: openDiscordSettings, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
       .then(value => { desktop = value; return value; }).finally(() => { desktopOpening = null; });
     await desktopOpening;
     // Creating the native window already presents it. A Close delivered
@@ -450,7 +449,7 @@ function updateTray() {
     { label: "Discord", submenu: [
       { label: "Enabled", type: "checkbox", enabled: Boolean(discordPresence), checked: Boolean(discordPresence?.getSettings().enabled),
         click: item => { try { discordPresence?.setSettings({ enabled: item.checked }); } catch (error) { lastTrayKey = ""; status.error = error.message; broadcast(); } } },
-      { label: "Discord settings...", click: () => { void openDiscordSettings().catch(error => { status.error = error.message; broadcast(); }); } },
+      { label: "Discord settings...", click: openDiscordSettings },
     ] },
     { type: "separator" },
     { label: "Check for updates", click: () => void checkUpdates() },
@@ -748,6 +747,7 @@ function registerIpc() {
     return hubState();
   });
   handle("hub:replay-onboarding", showOnboardingReplay);
+  handle("hub:open-discord-settings", openDiscordSettings);
   handle("hub:state", () => ({ ...hubState(), preferredOrigin: deviceSettingsOrigin() }));
   handle("hub:restart-as-administrator", (_event, origin) => enableAdministratorClient(origin));
   handle("hub:snapshot", (_event, origin) => fetchSnapshot(origin));
@@ -1013,6 +1013,8 @@ if(process.platform==="win32"){
         onChange: () => { lastTrayKey = ""; updateTray(); },
       });
     } catch (error) { status.error = "Could not start Discord status: " + error.message; }
+    discordWindow = createDiscordWindow({ BrowserWindow, ipcMain, presence: () => discordPresence, root: __dirname,
+      icon: path.join(__dirname, "assets", process.platform === "win32" ? "icon.ico" : "icon.png") });
     await probeDesktop();
     desktopProbeTimer = setInterval(() => { probeDesktop().catch(() => {}); }, 20_000);
     desktopProbeTimer.unref?.();

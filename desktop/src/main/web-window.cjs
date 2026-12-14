@@ -10,7 +10,7 @@ const { verifyMetisServer } = require('./server-verification.cjs');
 const shellPath = path.join(ROOT, 'ui', 'index.html');
 const shellUrl = pathToFileURL(shellPath).href;
 
-async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, onPresence = () => {}, onPresenceFocus = () => {}, onDiscordSettings = () => null, shouldHide = () => false, initialServer } = {}) {
+async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, onPresence = () => {}, onPresenceFocus = () => {}, onDiscordSettings = () => null, onOpenDiscordSettings = () => {}, shouldHide = () => false, initialServer } = {}) {
   let server = initialServer ? normalizeServer(initialServer) : null;
   let serverConfigured=Boolean(initialServer);
   let api, menu;
@@ -226,6 +226,7 @@ async function createDesktopWindow({ recentServers, registerHandlers, onChanged 
       onPresence(api, value);
     },
     'desktop:discord-settings': event => { assertRemote(event); return onDiscordSettings(); },
+    'desktop:open-discord-settings': event => { assertRemote(event); onOpenDiscordSettings(); },
     'desktop:set-discord-settings': (event,value) => {
       assertRemote(event);
       if (!value || typeof value !== 'object') throw new Error('Invalid Discord settings.');

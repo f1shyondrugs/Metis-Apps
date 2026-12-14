@@ -139,6 +139,43 @@ test('background, sleep and wake reach Discord and restore the same activity', a
   assert.deepEqual(await step({ background: true }, 3), active);
 });
 
+test('every switch in the settings window changes what the card shows', () => {
+  const rich = { ...stats, tokensWeek: 5000 };
+  const look = settings => {
+    const card = presence.describe({ settings, context, stats: rich, now: 1000, startedAt: 1000 });
+    const states = [0, 1, 2, 3].map(step => presence.describe({ settings, context: { ...context, view: 'notes' }, stats: rich, now: 1000 + step * 20_000, startedAt: 1000 }));
+    const asleep = presence.describe({ settings, context, stats: rich, environment: { sleeping: true }, now: 1000, startedAt: 1000 });
+    return JSON.stringify([presence.toActivity(card), states.map(item => [item.details, item.state]), asleep.details]);
+  };
+  for (const [key, value] of Object.entries(presence.DEFAULTS)) {
+    if (typeof value !== 'boolean' || key === 'enabled') continue;
+    assert.notEqual(look({ ...presence.DEFAULTS, [key]: !value }), look(presence.DEFAULTS), key);
+  }
+  for (const smallIcon of ['provider', 'off']) assert.notEqual(look({ ...presence.DEFAULTS, smallIcon }), look(presence.DEFAULTS), smallIcon);
+});
+
+test('the settings preview uses reported values and marks examples', t => {
+  const dir = sandbox();
+  const client = presence.createDiscordPresence({ file: path.join(dir, 'settings.json'), paths: [], timers: fakeTimers() });
+  t.after(() => { client.destroy(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const empty = client.preview('chat');
+  assert.deepEqual(empty.example, { activity: true, stats: true });
+  assert.equal(empty.card.details, 'Using Claude Opus · High · Fast');
+  assert.equal(empty.lines.length, 4);
+  assert.equal(client.preview('notes').card.details, 'Writing notes');
+  assert.equal(client.preview('automations').card.details, 'Building automations');
+  assert.deepEqual([client.preview('sleep').card.details, client.preview('sleep').lines], ['Sleep mode active', []]);
+
+  client.report('window', { context: { ...context, model: 'Real Model' }, stats });
+  const real = client.preview('chat');
+  assert.deepEqual(real.example, { activity: false, stats: false });
+  assert.equal(real.card.details, 'Using Real Model · High · Fast');
+  assert.deepEqual(real.lines, ['3 agents running', '1.2K tokens today', '2.5M tokens in 30 days']);
+  client.setSettings({ sleepMode: false, showAgents: false });
+  assert.equal(client.preview('sleep').card.details, 'Using Real Model · High · Fast');
+  assert.deepEqual(client.preview('chat').lines, ['1.2K tokens today', '2.5M tokens in 30 days']);
+});
+
 test('line two cycles every 20 seconds and skips empty or disabled entries', () => {
   const at = seconds => describe({ now: 1000 + seconds * 1000 }).state;
   assert.equal(at(0), '3 agents running');
