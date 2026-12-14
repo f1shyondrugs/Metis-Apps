@@ -10,7 +10,7 @@ const { verifyMetisServer } = require('./server-verification.cjs');
 const shellPath = path.join(ROOT, 'ui', 'index.html');
 const shellUrl = pathToFileURL(shellPath).href;
 
-async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, shouldHide = () => false, initialServer } = {}) {
+async function createDesktopWindow({ recentServers, registerHandlers, onChanged = () => {}, onFocus = () => {}, onClosed = () => {}, onNewWindow = () => {}, onOpenUrl, navigationUrl, onDevices = () => {}, onDeviceState = () => ({}), onAssistant = () => {}, onShortcutsChange = () => {}, onShortcutCapture = () => {}, onCaptureHidden, onAutostart, onCheckUpdates, onDesktopPermissions, onPresence = () => {}, onPresenceFocus = () => {}, onDiscordSettings = () => null, shouldHide = () => false, initialServer } = {}) {
   let server = initialServer ? normalizeServer(initialServer) : null;
   let serverConfigured=Boolean(initialServer);
   let api, menu;
@@ -56,6 +56,7 @@ async function createDesktopWindow({ recentServers, registerHandlers, onChanged 
     probe?.abort();
     probe = undefined;
     if (!view) return;
+    if (api) onPresence(api, null); // The page that reported this status is going away.
     if (!win.isDestroyed()) win.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close();
     view = undefined;
@@ -219,6 +220,17 @@ async function createDesktopWindow({ recentServers, registerHandlers, onChanged 
           !sameOrigin(event.senderFrame.url, server)) throw new Error('Access denied.');
       return onAssistant();
     },
+    'desktop:presence': (event,value) => {
+      assertRemote(event);
+      if (!value || typeof value !== 'object') throw new Error('Invalid presence report.');
+      onPresence(api, value);
+    },
+    'desktop:discord-settings': event => { assertRemote(event); return onDiscordSettings(); },
+    'desktop:set-discord-settings': (event,value) => {
+      assertRemote(event);
+      if (!value || typeof value !== 'object') throw new Error('Invalid Discord settings.');
+      return onDiscordSettings(value);
+    },
     'desktop:state': (event) => { assertLocal(event); return state; },
     'desktop:connect': (event, value) => { assertLocal(event); return connect(value); },
     'desktop:retry': (event) => { assertLocal(event); void load(); },
@@ -300,7 +312,7 @@ async function createDesktopWindow({ recentServers, registerHandlers, onChanged 
       toggleDeveloperTools();
     });
     host.on('resize', resize);
-    host.on('focus', () => { if(api)onFocus(api); });
+    host.on('focus', () => { if(api){onFocus(api);onPresenceFocus(api);} });
     host.on('close', event => {
       if (!shouldHide()) return;
       event.preventDefault();

@@ -7,6 +7,7 @@ const { getDesktopAutostart, setDesktopAutostart } = require("./platform.cjs");
 const { autoUpdater } = require("electron-updater");
 const { createCredentialStore } = require("./credential-store.cjs");
 const { createOverlayPreferences } = require("./overlay-preferences.cjs");
+const { createDiscordPresence } = require("./src/main/discord-presence.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -28,9 +29,28 @@ let desktopOpening;
 let deviceSettingsWorkspace;
 let onboardingReplay;
 let assistant;
+let discordPresence;
+let lastAppFocus = Date.now();
+function presenceEnvironment() {
+  const idle = require("electron").powerMonitor.getSystemIdleState(600);
+  const windows = (desktop?.getWindows() || []).map(entry => entry.win).filter(entry => entry && !entry.isDestroyed());
+  if (BrowserWindow.getFocusedWindow()) lastAppFocus = Date.now();
+  const assistantWindow = assistant?.getWindow?.();
+  return {
+    sleeping: idle === "idle" || idle === "locked",
+    assistant: Boolean(assistantWindow && !assistantWindow.isDestroyed() && assistantWindow.isVisible()),
+    background: !windows.some(entry => entry.isVisible() && !entry.isMinimized()) || Date.now() - lastAppFocus > 60_000,
+  };
+}
+async function openDiscordSettings() {
+  await showDesktop({ preferVisible: true });
+  await desktop?.initialLoad;
+  const view = desktop?.getView()?.webContents;
+  if (view && !view.isDestroyed()) view.send("desktop:open-discord-settings");
+}
 async function showDesktop({ preferVisible = false } = {}) {
   if (!desktop || desktop.win.isDestroyed()) {
-    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
+    desktopOpening ||= createDesktop({ initialServer: primarySession()?.config?.server, initialServerId: serverArgument(process.argv), onDevices: showWindow, onDeviceState: publicState, onAssistant: () => assistant?.open(), onShortcutsChange: setDesktopShortcuts, onShortcutCapture: value => assistant?.pauseShortcuts(value), onCaptureHidden: setOverlayCaptureHidden, onAutostart: setAutostart, onCheckUpdates: checkUpdates, onPresence: (workspace, value) => discordPresence?.report(workspace, value), onPresenceFocus: workspace => discordPresence?.focus(workspace), onDiscordSettings: patch => patch === undefined ? discordPresence?.snapshot() ?? null : discordPresence?.setSettings(patch) ?? null, onDesktopPermissions: async () => {await desktopPermissionStatus(true);await probeDesktop();return { desktopAvailable: status.desktopAvailable, desktopReason: status.desktopReason, platform: process.platform };}, shouldHide: () => !quitting && (!desktop || desktop.getWindows().length <= 1) })
       .then(value => { desktop = value; return value; }).finally(() => { desktopOpening = null; });
     await desktopOpening;
     // Creating the native window already presents it. A Close delivered
@@ -409,7 +429,7 @@ function trayImage() {
 function updateTray() {
   if (!tray) return;
   const connections = [...sessions.values()].map(session => session.status.connection);
-  const key = JSON.stringify([connections, autostartEnabled, appUpdate.phase, overlayPreferences?.getAssistantShortcuts?.(), annotationOverlay?.status()]);
+  const key = JSON.stringify([connections, autostartEnabled, appUpdate.phase, overlayPreferences?.getAssistantShortcuts?.(), annotationOverlay?.status(), discordPresence?.getSettings().enabled]);
   if (key === lastTrayKey) return;
   lastTrayKey = key;
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -427,6 +447,11 @@ function updateTray() {
     { type: "separator" },
     { label: "Start at login", type: "checkbox", checked: autostartEnabled,
       click: async (item) => { try { await setAutostart(item.checked); } catch (error) { lastTrayKey = ""; status.error = error.message; broadcast(); } } },
+    { label: "Discord", submenu: [
+      { label: "Enabled", type: "checkbox", enabled: Boolean(discordPresence), checked: Boolean(discordPresence?.getSettings().enabled),
+        click: item => { try { discordPresence?.setSettings({ enabled: item.checked }); } catch (error) { lastTrayKey = ""; status.error = error.message; broadcast(); } } },
+      { label: "Discord settings...", click: () => { void openDiscordSettings().catch(error => { status.error = error.message; broadcast(); }); } },
+    ] },
     { type: "separator" },
     { label: "Check for updates", click: () => void checkUpdates() },
     { label: "Install downloaded update", enabled: Boolean(updateController?.ready), click: () => { quitting=true;app.quit(); } },
@@ -982,6 +1007,12 @@ if(process.platform==="win32"){
       getShortcuts: () => overlayPreferences.getAssistantShortcuts(), onDevices: showWindow,
       onOpenChat: (id,server) => openDesktopChat(id,server)
     });
+    try {
+      discordPresence = createDiscordPresence({
+        file: path.join(userDataDir, "discord-presence.json"), environment: presenceEnvironment,
+        onChange: () => { lastTrayKey = ""; updateTray(); },
+      });
+    } catch (error) { status.error = "Could not start Discord status: " + error.message; }
     await probeDesktop();
     desktopProbeTimer = setInterval(() => { probeDesktop().catch(() => {}); }, 20_000);
     desktopProbeTimer.unref?.();
@@ -1035,7 +1066,7 @@ if(process.platform==="win32"){
     cleanup:()=>{
       clearTimeout(updateCheckTimer);clearInterval(updateInterval);
       activationListener?.close();computerUseOverlay?.hide();
-      assistant?.destroy();annotationOverlay?.destroy();
+      assistant?.destroy();annotationOverlay?.destroy();discordPresence?.destroy();
     },
     install:()=>updateController.install(),
     quit:()=>app.quit(),
