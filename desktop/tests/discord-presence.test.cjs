@@ -71,14 +71,72 @@ test('sections, assistant, background and sleep', () => {
   assert.equal(view('automations'), 'Building automations');
   assert.equal(view('project'), 'Working on a project');
   assert.equal(describe({ environment: { assistant: true, background: true } }).details, 'Using Quick Assistant');
-  assert.equal(describe({ environment: { background: true } }).details, 'Idle in the background');
   const asleep = describe({ environment: { sleeping: true, assistant: true } });
   assert.equal(asleep.details, 'Sleep mode active');
   assert.equal(asleep.smallImage, 'section-sleep');
-  assert.equal(describe({ settings: { ...presence.DEFAULTS, sleepMode: false }, environment: { sleeping: true } }).section, 'chat');
   const hidden = describe({ settings: { ...presence.DEFAULTS, showSectionNames: false }, context: { view: 'calendar' } });
   assert.equal(hidden.details, 'Using Metis');
   assert.equal(hidden.smallImage, '');
+});
+
+test('in the background the last activity and the stats stay until sleep mode', () => {
+  const away = describe({ environment: { background: true } });
+  assert.equal(away.details, 'Using Claude Opus · High · Fast');
+  assert.equal(away.state, '3 agents running');
+  assert.equal(away.smallImage, 'section-chat');
+  assert.equal(describe({ environment: { background: true }, context: { ...context, view: 'calendar' } }).details, 'Planning the calendar');
+  assert.equal(describe({ environment: { background: true }, now: 21_000 }).state, '1.2K tokens today');
+
+  // Per-field toggles still apply while away.
+  const fewer = { ...presence.DEFAULTS, showFast: false, showAgents: false };
+  const trimmed = describe({ settings: fewer, environment: { background: true } });
+  assert.equal(trimmed.details, 'Using Claude Opus · High');
+  assert.equal(trimmed.state, '1.2K tokens today');
+
+  const asleep = describe({ environment: { background: true, sleeping: true } });
+  assert.equal(asleep.details, 'Sleep mode active');
+  assert.equal(asleep.state, '', 'sleep mode replaces the stats line too');
+
+  const noSleep = describe({ settings: { ...presence.DEFAULTS, sleepMode: false }, environment: { background: true, sleeping: true } });
+  assert.equal(noSleep.details, 'Using Claude Opus · High · Fast');
+  assert.equal(noSleep.state, '3 agents running');
+});
+
+test('"Idle in the background" is only for a card that never got an activity', () => {
+  const away = describe({ context: null, stats: null, environment: { background: true } });
+  assert.equal(away.details, 'Idle in the background');
+  assert.equal(away.smallImage, 'section-background');
+  assert.equal(describe({ context: null, environment: {} }).details, 'Using Metis');
+});
+
+test('background, sleep and wake reach Discord and restore the same activity', async t => {
+  const dir = sandbox();
+  const address = pipe(dir, 'discord-ipc-0');
+  const discord = await fakeDiscord(address);
+  const timers = fakeTimers();
+  let clock = 1_000_000;
+  let environment = {};
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ enabled: true }));
+  const client = presence.createDiscordPresence({ file, paths: [address], timers, now: () => clock, environment: () => environment });
+  t.after(async () => { client.destroy(); await discord.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  client.report('window', { context, stats: { runningAgents: 1, tokensToday: 0, tokensWeek: 0, tokensMonth: 0 } });
+  await until(() => discord.activities().length === 1);
+  const step = async (next, count) => {
+    environment = next;
+    clock += 5_000;
+    timers.intervals[0].run();
+    await until(() => discord.activities().length === count);
+    const { details, state = '' } = discord.activities()[count - 1];
+    return [details, state];
+  };
+  const active = ['Using Claude Opus · High · Fast', '1 agent running'];
+  // Nothing changes on losing focus, so nothing new is sent.
+  environment = { background: true };
+  clock += 5_000; // past the rate limit, so a changed card would be sent
+  timers.intervals[0].run();
+  assert.deepEqual(await step({ background: true, sleeping: true }, 2), ['Sleep mode active', '']);
+  assert.deepEqual(await step({ background: true }, 3), active);
 });
 
 test('line two cycles every 20 seconds and skips empty or disabled entries', () => {

@@ -127,7 +127,9 @@ function hoverText(settings, stats) {
 function describe({ settings, context, stats, environment = {}, now = 0, startedAt = 0 }) {
   let section = context?.view || 'chat';
   if (environment.assistant) section = 'assistant';
-  else if (environment.background) section = 'background';
+  // Losing focus or hiding to the tray keeps the last reported activity.
+  // "Background" only stands in while no page has reported one.
+  else if (environment.background && !context) section = 'background';
   if (settings.sleepMode && environment.sleeping) section = 'sleep';
 
   let details;
@@ -141,7 +143,7 @@ function describe({ settings, context, stats, environment = {}, now = 0, started
     }
   } else details = settings.showSectionNames ? SECTIONS[section] : 'Using Metis';
 
-  const lines = secondLines(settings, stats);
+  const lines = section === 'sleep' ? [] : secondLines(settings, stats);
   const state = lines.length ? lines[Math.floor(Math.max(0, now - startedAt) / CYCLE_MS) % lines.length] : '';
 
   let smallImage = '';
