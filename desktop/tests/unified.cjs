@@ -351,10 +351,22 @@ async function main() {
     const { utilityProcess } = require('electron');
     const { startDeviceHost } = require('../src/device/runtime.cjs');
     let nativeOnline = false;
+    const scope = { status: { connection: 'offline' } };
+    const macSession = require('../src/main/mac-computer-session.cjs').createMacSession({
+      marker: { read: () => false, write() {} },
+      loadController: async () => { throw Error('No window was shared in this test.'); },
+      runDesktop: async (params, signal) => (await import('../computer-use.mjs')).computerUse(params, { signal }),
+    });
     const native = startDeviceHost({ utilityProcess,
       config: { server, clientId: 'fixture-device', credential: 'fixture-only-credential', permissionMode }, configPath: configFile,
       capabilities: { desktopAvailable: true, nativeNotifications: false },
-      onEvent: event => { if (event.type === 'connection' && event.status === 'online') nativeOnline = true; }, showNotification: () => false });
+      onEvent: event => {
+        if (event.type === 'mac_computer_use') return macSession.event(scope, event, () => {});
+        if (event.type !== 'connection') return undefined;
+        scope.status.connection = event.status;
+        if (event.status === 'online') nativeOnline = true;
+        macSession.event(scope, event);
+      }, showNotification: () => false });
     try {
       await waitFor(() => nativeOnline);
       socket.send(JSON.stringify({ type: 'request', requestId: 'native-status', action: 'computer_use', params: { operation: 'status' } }));

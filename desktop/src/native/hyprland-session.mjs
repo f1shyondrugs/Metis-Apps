@@ -81,7 +81,7 @@ async function directPeer(call, pid, hint) {
   return {clientSession:hint,compositorSession:hint};
 }
 
-export async function hyprlandUse(p,{env,signal,run,authority,onInput,getPeerFacts,verifyController,system={uid:process.getuid(),euid:process.geteuid(),lstat}}) {
+export async function hyprlandUse(p,{env,signal,run,authority,onInput,getPeerFacts,verifyController,system={uid:process.getuid?.(),euid:process.geteuid?.(),lstat}}) {
   const {operation:op}=p;
   // Do not let DBUS_SYSTEM_BUS_ADDRESS, LD_PRELOAD, PATH or an inherited Wayland fd
   // substitute a different authority. Only the identity hints survive; each is verified.
@@ -94,7 +94,7 @@ export async function hyprlandUse(p,{env,signal,run,authority,onInput,getPeerFac
     need(right,"Unsupported Hyprland operation");
     const uid=system.uid, sig=env.HYPRLAND_INSTANCE_SIGNATURE, display=env.WAYLAND_DISPLAY;
     need(!inheritedFd,"Inherited Wayland file descriptor is unsupported");
-    need(uid!==0 && system.euid===uid && (!env.XDG_SESSION_TYPE || env.XDG_SESSION_TYPE==="wayland") && safe(sig) && safe(display)
+    need(uid>0 && system.euid===uid && (!env.XDG_SESSION_TYPE || env.XDG_SESSION_TYPE==="wayland") && safe(sig) && safe(display)
       && (!env.XDG_SESSION_ID || sessionId(env.XDG_SESSION_ID)) && (!env.XDG_SEAT || safe(env.XDG_SEAT)) && env.XDG_RUNTIME_DIR==="/run/user/"+uid,"Not a local Hyprland desktop session");
     const call=async(cmd,args,encoding="utf8")=>(await run(cmd,args,{encoding,env,signal,timeout:3500,maxBuffer:32*1024*1024})).stdout;
     const hypr=async(query)=>JSON.parse(await call("hyprctl",["-i",sig,"-j",query]));

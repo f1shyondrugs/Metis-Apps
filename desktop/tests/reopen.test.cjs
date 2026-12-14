@@ -58,6 +58,11 @@ test('readiness and token failures always exit the short-lived launcher',async()
  const {calls,options}=scenario({isElevated:async()=>{throw Error('token error');}});
  await forwardSecondInstance(options);assert.deepEqual(calls,['ready','error:token error','quit']);
 });
+// fs.watch can start late (FSEvents on macOS), so repeat the idempotent signal until it is seen.
+async function until(signal,seen){
+ const deadline=Date.now()+5000;
+ while(!seen()&&Date.now()<deadline){signal();await new Promise(r=>setTimeout(r,50));}
+}
 test('profile-scoped signal accepts only its fixed filename and never interprets contents',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'metis-activation-')),other=fs.mkdtempSync(path.join(os.tmpdir(),'metis-activation-other-'));
  t.after(()=>{fs.rmSync(dir,{recursive:true,force:true});fs.rmSync(other,{recursive:true,force:true});});
@@ -66,8 +71,7 @@ test('profile-scoped signal accepts only its fixed filename and never interprets
  t.after(()=>listener.close());
  fs.writeFileSync(path.join(dir,'preferences.json'),'{}');requestWindowActivation(other);
  await new Promise(r=>setTimeout(r,60));assert.equal(calls.length,0);
- fs.writeFileSync(path.join(dir,REQUEST_FILE),'{"command":"never execute","url":"https://foreign.invalid"}');
- const deadline=Date.now()+2000;while(!calls.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ await until(()=>fs.writeFileSync(path.join(dir,REQUEST_FILE),'{"command":"never execute","url":"https://foreign.invalid"}'),()=>calls.length);
  assert.ok(calls.length>0);assert.deepEqual(errors,[]);
  listener.close();const before=calls.length;requestWindowActivation(dir);await new Promise(r=>setTimeout(r,60));assert.equal(calls.length,before);
 });
@@ -78,7 +82,7 @@ test('an unavailable watcher cannot terminate the primary app',()=>{
 test('activation handler rejection stays contained',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'metis-activation-failure-'));const errors=[];
  const listener=listenForWindowActivation({directory:dir,activate:async()=>{throw Error('window gone');},onError:error=>errors.push(error.message)});
- t.after(()=>{listener.close();fs.rmSync(dir,{recursive:true,force:true});});requestWindowActivation(dir);
- const deadline=Date.now()+2000;while(!errors.length&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ t.after(()=>{listener.close();fs.rmSync(dir,{recursive:true,force:true});});
+ await until(()=>requestWindowActivation(dir),()=>errors.length);
  assert.ok(errors.includes('window gone'));
 });
