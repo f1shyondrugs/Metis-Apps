@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // The tray can ask for Discord settings before the web app has mounted its listener.
 const discordSettingsListeners = new Set();
 let discordSettingsRequested = false;
-if (process.isMainFrame) ipcRenderer.on('desktop:open-discord-settings', () => {
+if (process.isMainFrame) ipcRenderer.on?.('desktop:open-discord-settings', () => {
   if (!discordSettingsListeners.size) discordSettingsRequested = true;
   for (const listener of discordSettingsListeners) listener();
 });
