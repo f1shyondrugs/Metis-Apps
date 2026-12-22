@@ -4,7 +4,7 @@ const path = require("node:path");
 const wrapper = ({ executableName }) => `#!/usr/bin/env bash
 set -u
 
-appdir="\${APPDIR:-$(CDPATH= cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)}"
+appdir="\${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "\${BASH_SOURCE[0]}")")" && pwd)}"
 real="$appdir/${executableName}.real"
 
 if [[ -z "\${DISPLAY:-}" && -z "\${WAYLAND_DISPLAY:-}" ]]; then
@@ -37,6 +37,15 @@ fi
 
 missing="$(ldd "$real" 2>&1 | awk '/not found$/ { print $1 }')"
 if [[ -n "$missing" ]]; then
+  # Arch and derivatives (Omarchy, CachyOS, …) have no apt; print their package names.
+  if ! command -v apt-cache >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
+    printf '%s\\n' 'The host is missing runtime libraries required by the Electron AppImage:' >&2
+    printf '  %s\\n' "$missing" >&2
+    printf '%s\\n' 'On Arch Linux install the Electron runtime libraries with:' \
+      '  sudo pacman -S --needed gtk3 nss alsa-lib libcups libdrm mesa libxcomposite libxdamage libxfixes libxrandr pango cairo at-spi2-core' \
+      'No packages were installed and the Electron ELF was not started.' >&2
+    exit 3
+  fi
   packages=()
   unmapped=()
   while IFS= read -r library; do
@@ -96,6 +105,11 @@ async function afterPack(context) {
   fs.mkdirSync(path.join(context.appOutDir,"resources"),{recursive:true});
   require("node:child_process").execFileSync("sh", [path.join(__dirname,"build-hypr-lock.sh"),
     path.join(context.appOutDir,"resources","metis-hypr-lock")]);
+  // Flatpak starts Electron through zypak, which needs the real ELF, and its runtime
+  // already provides the libraries this preflight checks for.
+  const flatpaks = (context.targets || []).filter(target => target.name === "flatpak").length;
+  if (flatpaks && flatpaks !== context.targets.length) throw new Error("Build the Flatpak separately with npm run build:flatpak.");
+  if (flatpaks) return;
   const executableName = context.packager.executableName;
   const executable = path.join(context.appOutDir, executableName);
   const realExecutable = `${executable}.real`;

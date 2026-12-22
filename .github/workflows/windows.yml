@@ -71,6 +71,17 @@ jobs:
         run: |
           xvfb-run -a desktop/node_modules/.bin/electron desktop/tests/native-modules.cjs
           env -u SHELL -u TERM node desktop/tests/terminal-history.cjs "$METIS_NATIVE_TEST_ARCHIVE"
+      # Separate from the AppImage: the Flatpak needs the unwrapped Electron ELF.
+      - name: Build and verify the Linux Flatpak
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get install -y flatpak flatpak-builder dbus x11-utils xdotool
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
+          npm run build:flatpak --prefix desktop -- --publish never
+          mv desktop/dist/flatpak/*.flatpak desktop/dist/
+          flatpak install --user -y --noninteractive desktop/dist/Metis-AI-Remote-Client-x86_64.flatpak
+          xvfb-run -a dbus-run-session -- bash desktop/tests/flatpak-start.sh
       - name: Verify packaged macOS ARM device terminal
         if: matrix.platform == 'macos'
         shell: bash
@@ -101,6 +112,7 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.zip
             desktop/dist/*.AppImage
+            desktop/dist/*.flatpak
             desktop/dist/Metis-Remote-Client-CLI-linux.tar.gz
             desktop/dist/Metis-Remote-Client-CLI-linux.tar.gz.sha256
             desktop/dist/*.yml

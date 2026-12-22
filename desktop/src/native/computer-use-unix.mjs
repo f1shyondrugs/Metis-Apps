@@ -32,6 +32,11 @@ const keys = { ctrl: "ctrl", control: "ctrl", shift: "shift", alt: "alt", meta: 
   end: "End", pageup: "Prior", pagedown: "Next", insert: "Insert" };
 
 export async function unixComputerUse(payload, { signal, platform = process.platform, env = process.env, run = exec } = {}) {
+  if (platform === "linux" && env.FLATPAK_ID) {
+    // xdotool, wmctrl and ImageMagick are host tools, not part of the Flatpak runtime.
+    const direct = run;
+    run = (command, args, settings) => direct("flatpak-spawn", ["--host", "--watch-bus", command, ...args], settings);
+  }
   const call = async (command, args) => {
     const result = await run(command, args, { ...options, signal, env, encoding: "utf8" });
     return result.stdout.trim();

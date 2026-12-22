@@ -64,6 +64,7 @@ npm run build:win -- --publish never
 # Or on the relevant build host:
 npm run build:mac -- --publish never
 npm run build:linux -- --publish never
+npm run build:flatpak -- --publish never
 ```
 
 On Windows and macOS, an interactive device terminal uses a native pseudoterminal so the configured shell handles editing and Up/Down command history. This does not change pairing permissions or non-interactive commands.
@@ -74,12 +75,30 @@ Linux Electron integration tests need a graphical session, e.g. `xvfb-run -a npm
 
 The Electron suites use temporary data directories and local HTTP/WebSocket fixtures. They exercise server/session persistence, isolation, offline recovery, preserved pairing, separate device process and commands during renderer reload/window closure. They never borrow production credentials. `METIS_DESKTOP_TEST_DATA` selects an isolated local app-data directory for manual testing.
 
+## Linux packages
+
+**AppImage:** `chmod +x Metis-AI-Remote-Client-x86_64.AppImage`, then start it. It does not need FUSE 2 (`libfuse.so.2`), so it also runs on Arch-based systems such as Omarchy without `fuse2`. It updates itself.
+
+**Flatpak:**
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./Metis-AI-Remote-Client-x86_64.flatpak
+flatpak run ai.metis.remoteclient
+```
+
+Flathub only supplies the runtime; Metis itself is not listed there. The app announces new versions, which are installed by running `flatpak install` with the new file.
+
+The Flatpak is a packaging format here, not a security sandbox. Remote device control needs the host's files and commands, so it has `--filesystem=host` and `--talk-name=org.freedesktop.Flatpak`, the same reach as the AppImage. Commands and terminals run on the host. Remote file actions below `/usr` and `/etc` see the Flatpak runtime's files instead; use a command for those. Desktop control on Hyprland is only available in the AppImage.
+
+Build it with `npm run build:flatpak`, separately from the AppImage. It needs `flatpak`, `flatpak-builder` and the 25.08 `org.freedesktop.Platform`, `org.freedesktop.Sdk` and `org.electronjs.Electron2.BaseApp` from Flathub.
+
 ## Releases and compatibility
 
-Tags `v<desktop/package.json version>` build Windows x64 NSIS, macOS ARM64 DMG/ZIP and Linux x64 AppImage. The release is published as Latest only after every platform succeeds. All subsequent update checks use `f1shyondrugs/Metis-Apps`, without pairing headers or tokens.
+Tags `v<desktop/package.json version>` build Windows x64 NSIS, macOS ARM64 DMG/ZIP and Linux x64 AppImage and Flatpak. The release is published as Latest only after every platform succeeds. All subsequent update checks use `f1shyondrugs/Metis-Apps`, without pairing headers or tokens.
 
 Keep the existing `ai.metis.remoteclient` installer/bundle identity, internal Electron app name and `MetisAI/RemoteClient` app-data directory. This preserves encrypted credentials, device IDs, local preferences and upgrade registration. The visible product name is Metis. The Windows executable, autostart task and artifact filenames retain their previous technical names for compatibility:
-`Metis-AI-Remote-Client-Setup.exe`, `Metis-AI-Remote-Client-arm64.dmg`, `Metis-AI-Remote-Client-arm64.zip`, `Metis-AI-Remote-Client-x86_64.AppImage`.
+`Metis-AI-Remote-Client-Setup.exe`, `Metis-AI-Remote-Client-arm64.dmg`, `Metis-AI-Remote-Client-arm64.zip`, `Metis-AI-Remote-Client-x86_64.AppImage`, `Metis-AI-Remote-Client-x86_64.flatpak`.
 
 A final transition release in the old remote-client repository can mirror these exact binaries and updater metadata; it must only be published after the canonical Metis-Apps release succeeds. Old clients first discover that bridge at their old feed, then the installed unified app uses Metis-Apps. The old repository must not be archived until that transition has been verified. No live client or headless installation is stopped by the migration.
 

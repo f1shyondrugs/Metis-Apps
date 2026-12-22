@@ -1,6 +1,6 @@
 {
   "name": "metis-ai-remote-client",
-  "version": "1.7.37",
+  "version": "1.7.38",
   "private": true,
   "description": "Metis desktop app with integrated device connection",
   "main": "bootstrap.cjs",
@@ -12,6 +12,7 @@
     "build:win": "npm run prepare:client && electron-builder --win nsis --x64",
     "build:mac": "npm run prepare:client && electron-builder --mac --arm64",
     "build:linux": "npm run prepare:client && electron-builder --linux AppImage --x64 --config.npmRebuild=false",
+    "build:flatpak": "npm run prepare:client && electron-builder --linux flatpak --x64 --config.npmRebuild=false --config.directories.output=dist/flatpak",
     "build:linux-cli": "node scripts/package-cli.cjs",
     "build:dir": "npm run prepare:client && electron-builder --dir",
     "pretest": "node -e \"require('electron')\"",
@@ -37,6 +38,9 @@
     "appId": "ai.metis.remoteclient",
     "productName": "Metis",
     "asar": true,
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "afterPack": "build/linux-after-pack.cjs",
     "asarUnpack": [
       "computer-use-worker.mjs",
@@ -91,7 +95,9 @@
       "output": "dist"
     },
     "win": {
-      "asarUnpack": ["**/node_modules/node-pty/**"],
+      "asarUnpack": [
+        "**/node_modules/node-pty/**"
+      ],
       "target": [
         {
           "target": "nsis",
@@ -117,8 +123,15 @@
       "uninstallDisplayName": "Metis"
     },
     "mac": {
-      "extraResources": [{ "from": "metis-window", "to": "metis-window" }],
-      "asarUnpack": ["**/node_modules/node-pty/**"],
+      "extraResources": [
+        {
+          "from": "metis-window",
+          "to": "metis-window"
+        }
+      ],
+      "asarUnpack": [
+        "**/node_modules/node-pty/**"
+      ],
       "target": [
         {
           "target": "dmg",
@@ -156,6 +169,28 @@
       "icon": "assets/icon.png",
       "category": "Utility",
       "artifactName": "Metis-AI-Remote-Client-x86_64.AppImage"
+    },
+    "flatpak": {
+      "artifactName": "Metis-AI-Remote-Client-x86_64.flatpak",
+      "runtimeVersion": "25.08",
+      "baseVersion": "25.08",
+      "finishArgs": [
+        "--share=ipc",
+        "--share=network",
+        "--socket=x11",
+        "--socket=wayland",
+        "--socket=pulseaudio",
+        "--device=dri",
+        "--filesystem=host",
+        "--filesystem=/tmp",
+        "--filesystem=xdg-run/discord-ipc-0",
+        "--talk-name=org.freedesktop.Flatpak",
+        "--talk-name=org.freedesktop.Notifications",
+        "--talk-name=org.freedesktop.secrets",
+        "--talk-name=org.kde.kwalletd5",
+        "--talk-name=org.kde.kwalletd6",
+        "--talk-name=org.kde.StatusNotifierWatcher"
+      ]
     },
     "publish": [
       {

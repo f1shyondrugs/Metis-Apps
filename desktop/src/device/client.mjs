@@ -14,6 +14,14 @@ import { createNotificationReceiver } from "./notification-client.mjs";
 const execFileAsync = promisify(execFile);
 const shell = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : (process.env.SHELL || "/bin/sh");
 
+// Inside the Flatpak, device commands belong to the paired computer rather than
+// the sandbox. The host resolves its own SHELL; the sandbox reports a different one.
+function hostShell(args, cwd, env = []) {
+  return ["flatpak-spawn", ["--host", "--watch-bus", `--directory=${cwd}`, ...env,
+    "sh", "-c", 'exec "${SHELL:-/bin/bash}" "$@"', "sh", ...args]];
+}
+const inFlatpak = process.platform === "linux" && Boolean(process.env.FLATPAK_ID);
+
 function terminalShell() {
   // Linux GUI launches do not always provide SHELL. On Debian/Ubuntu, /bin/sh
   // is usually dash, which consumes arrow escape sequences as literal input.
@@ -189,8 +197,10 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
       if (!command.trim()) throw new Error("Command is required");
       const cwd = typeof params.cwd === "string" && params.cwd ? params.cwd : os.homedir();
       const timeout = Math.max(1_000, Math.min(Number(params.timeout) || 60_000, 300_000));
-      const result = await execFileAsync(shell, process.platform === "win32" ? ["/d", "/s", "/c", command] : ["-lc", command], {
-        cwd,
+      const [file, args] = inFlatpak ? hostShell(["-lc", command], cwd)
+        : [shell, process.platform === "win32" ? ["/d", "/s", "/c", command] : ["-lc", command]];
+      const result = await execFileAsync(file, args, {
+        cwd: inFlatpak ? undefined : cwd,
         timeout,
         maxBuffer: 2 * 1024 * 1024,
         windowsHide: true,
@@ -258,8 +268,9 @@ export function startRemoteClient({ config: suppliedConfig, configPath, onEvent 
         terminal.onData(data => send({ type: "event", sessionId, event: "stdout", data }));
         terminal.onExit(({ exitCode }) => complete(exitCode));
       } else {
-        const child = spawn(terminalShell(), ["-i"], {
-          cwd,
+        const [file, args] = inFlatpak ? hostShell(["-i"], cwd, ["--env=TERM=xterm-256color"]) : [terminalShell(), ["-i"]];
+        const child = spawn(file, args, {
+          cwd: inFlatpak ? undefined : cwd,
           env: process.platform === "linux" && !process.env.TERM ? { ...process.env, TERM: "xterm-256color" } : process.env,
           stdio: "pipe",
           windowsHide: true,

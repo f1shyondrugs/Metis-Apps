@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -76,6 +76,21 @@ test("the linux hook is not applied to non-Linux packages", async () => {
   }
 });
 
+test("the linux hook leaves the Electron ELF in place for a Flatpak", { skip: process.platform !== "linux" }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "metis-flatpak-hook-"));
+  try {
+    const executable = path.join(directory, "metis-ai-remote-client");
+    await writeFile(executable, "binary");
+    const context = { electronPlatformName: "linux", appOutDir: directory, packager: { executableName: "metis-ai-remote-client" } };
+    await afterPack({ ...context, targets: [{ name: "flatpak" }] });
+    assert.equal(await readFile(executable, "utf8"), "binary");
+    await assert.rejects(afterPack({ ...context, targets: [{ name: "AppImage" }, { name: "flatpak" }] }), /build:flatpak/);
+    assert.equal(await readFile(executable, "utf8"), "binary");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("AppImage dependency diagnostics select available t64 packages and print real newlines", { skip: process.platform !== "linux" }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "metis-appimage-libraries-"));
   try {
@@ -93,6 +108,51 @@ test("AppImage dependency diagnostics select available t64 packages and print re
     assert.match(result.stderr, /No available package mapping for: libunknown\.so\.1/);
     assert.doesNotMatch(result.stderr, /\\n/);
     assert.match(result.stderr, /Electron ELF was not started/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the wrapper resolves its directory through a symlink", { skip: process.platform !== "linux" }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "metis-wrapper-symlink-"));
+  try {
+    const executable = path.join(directory, "metis-ai-remote-client");
+    const bin = path.join(directory, "bin");
+    await mkdir(bin);
+    await writeFile(executable, "#!/bin/sh\nexit 42\n", { mode: 0o755 });
+    await writeFile(path.join(bin, "id"), "#!/bin/sh\necho 1000\n", { mode: 0o755 });
+    await writeFile(path.join(bin, "ldd"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await afterPack({ electronPlatformName: "linux", appOutDir: directory, packager: { executableName: "metis-ai-remote-client" } });
+    const link = path.join(bin, "metis-ai-remote-client");
+    await symlink(executable, link);
+    const result = await run(link, { DISPLAY: ":99", APPDIR: "", PATH: bin + ":" + process.env.PATH });
+    assert.equal(result.code, 42, result.stderr);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("missing libraries on Arch print a pacman command", { skip: process.platform !== "linux" }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "metis-wrapper-arch-"));
+  try {
+    const executable = path.join(directory, "metis-ai-remote-client");
+    const bin = path.join(directory, "bin");
+    await mkdir(bin);
+    await writeFile(executable, "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+    await writeFile(path.join(bin, "id"), "#!/bin/sh\necho 1000\n", { mode: 0o755 });
+    await writeFile(path.join(bin, "ldd"), "#!/bin/sh\necho 'libnss3.so => not found'\n", { mode: 0o755 });
+    await writeFile(path.join(bin, "pacman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    for (const tool of ["env", "bash", "dirname", "readlink", "awk"]) {
+      const { stdout } = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" });
+      await symlink(stdout.trim(), path.join(bin, tool));
+    }
+    await afterPack({ electronPlatformName: "linux", appOutDir: directory, packager: { executableName: "metis-ai-remote-client" } });
+    // No apt-cache on PATH, as on Arch.
+    const result = await run(executable, { DISPLAY: ":99", APPDIR: "", PATH: bin });
+    assert.equal(result.code, 3, result.stderr);
+    assert.match(result.stderr, /libnss3\.so/);
+    assert.match(result.stderr, /pacman -S --needed .*nss/);
+    assert.doesNotMatch(result.stderr, /apt-get/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

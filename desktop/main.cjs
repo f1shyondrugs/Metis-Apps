@@ -3,7 +3,7 @@ const { utilityProcess, app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, sh
 const { createComputerUseOverlay } = require("./computer-use-overlay.cjs");
 const appearance = require("./appearance.cjs");
 let currentAppearance = appearance.fallback;
-const { getDesktopAutostart, setDesktopAutostart } = require("./platform.cjs");
+const { flatpakId, getDesktopAutostart, setDesktopAutostart } = require("./platform.cjs");
 const { autoUpdater } = require("electron-updater");
 const { createCredentialStore } = require("./credential-store.cjs");
 const { createOverlayPreferences } = require("./overlay-preferences.cjs");
@@ -220,6 +220,8 @@ let annotationOverlay;
 const isHyprland = process.platform==="linux" && Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE ||
   process.env.XDG_CURRENT_DESKTOP?.split(":").some(x=>x.toLowerCase()==="hyprland"));
 let hyprHost, hyprCapabilities;
+// The Hyprland host verifies compositor peers through /proc, which a Flatpak sandbox hides.
+const FLATPAK_HYPRLAND = "Desktop control on Hyprland is not available in the Flatpak. Use the AppImage instead.";
 if(isHyprland && !app.isReady()){
   // The local consent surface must connect to the same compositor as the tools.
   if(process.env.WAYLAND_DISPLAY && !app.commandLine.hasSwitch("ozone-platform")) app.commandLine.appendSwitch("ozone-platform","wayland");
@@ -240,7 +242,7 @@ let desktopProbeTimer;
 async function probeDesktop() {
   try {
     if (isHyprland) {
-      const probe = await hyprHost?.probe();
+      const probe = flatpakId() ? {available:false,reason:FLATPAK_HYPRLAND} : await hyprHost?.probe();
       status.desktopAvailable = probe?.available===true;
       status.desktopReason = probe?.reason || (status.desktopAvailable ? "" : "Native Hyprland host unavailable");
       hyprCapabilities = status.desktopAvailable ? probe.capabilities : null;
@@ -358,6 +360,7 @@ async function promptMacDesktopPermissions() {
 }
 
 async function desktopPermissionStatus(prompt = false) {
+  if(isHyprland&&flatpakId())return {available:false,reason:FLATPAK_HYPRLAND};
   if(isHyprland)return hyprHost?.probe() ?? {available:false,reason:"Hyprland host not initialized"};
   if (process.platform === "win32") return { available: true, platform: "win32" };
   if (prompt && process.platform === "darwin") await promptMacDesktopPermissions();
@@ -862,8 +865,27 @@ function configureUpdater() {
   return true;
 }
 
+// A Flatpak bundle has no update feed and cannot replace itself; only announce new versions.
+let announcedFlatpakVersion;
+async function checkFlatpakUpdate() {
+  try {
+    const response = await fetch("https://api.github.com/repos/f1shyondrugs/Metis-Apps/releases/latest", {signal:AbortSignal.timeout(20_000)});
+    if (!response.ok) throw Error(`GitHub returned ${response.status}`);
+    const latest = String((await response.json()).tag_name || "").replace(/^v/, "");
+    const newer = latest.localeCompare(app.getVersion(), "en", {numeric:true}) > 0;
+    status.update = newer ? `Version ${latest} is available. Install the new Flatpak from metis.f1shy312.com` : "Up to date";
+    if (newer && announcedFlatpakVersion !== latest && Notification.isSupported()) {
+      announcedFlatpakVersion = latest;
+      new Notification({title:APP_NAME,body:status.update}).show();
+    }
+  } catch (error) { status.update = `Update check failed: ${error.message}`; }
+  broadcast();
+  return status.update;
+}
+
 async function checkUpdates() {
   if (!app.isPackaged) return "Updates are available in installed builds";
+  if (flatpakId()) return checkFlatpakUpdate();
   if(!updateController)setupUpdates();
   if(!updateController)return "Updates are unavailable in this build";
   await updateController.check();
@@ -873,6 +895,11 @@ async function checkUpdates() {
 function setupUpdates() {
   if (!app.isPackaged) return;
   if(updateController)return;
+  if(flatpakId()){
+    updateCheckTimer=setTimeout(()=>void checkUpdates(),20_000);
+    updateInterval=setInterval(()=>void checkUpdates(),6*60*60*1000);
+    return;
+  }
   configureUpdater();
   updateController=require("./src/main/update-controller.cjs").createUpdateController({
     updater:autoUpdater,state:updates,version:app.getVersion(),

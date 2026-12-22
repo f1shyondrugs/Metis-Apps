@@ -211,7 +211,7 @@ function createAssistant({
   function startHook() {
     try {
       if (process.platform === 'linux' && !process.env.DISPLAY) throw new Error('Global assistant hotkey requires an X11 desktop.');
-      const {uIOhook,UiohookKey:keys} = hook || require('uiohook-napi');
+      const {uIOhook,UiohookKey:keys} = hook || (process.env.FLATPAK_ID ? require('./flatpak-hook.cjs').createFlatpakHook() : require('uiohook-napi'));
       const down = event => {
         if (event.keycode === keys.Escape) onEscape();
         if (shortcutsPaused) return;
@@ -232,9 +232,10 @@ function createAssistant({
         const point=process.platform==='win32' ? screen.screenToDipPoint({x:event.x,y:event.y}) : {x:event.x,y:event.y};
         edges.pulseClick(point.x,point.y);computerOverlay?.pulseClick?.(point.x,point.y);
       };
-      try { uIOhook.on('keydown',down); uIOhook.on('keyup',up); uIOhook.on('mousedown',mouse); uIOhook.start(); hookStarted = true; }
-      catch (cause) { uIOhook.removeListener('keydown',down); uIOhook.removeListener('keyup',up); uIOhook.removeListener('mousedown',mouse); throw cause; }
-      return () => { uIOhook.removeListener('keydown',down); uIOhook.removeListener('keyup',up); uIOhook.removeListener('mousedown',mouse); uIOhook.stop(); };
+      const failed = cause => { hookStarted = false; error = cause.message; };
+      try { uIOhook.on('keydown',down); uIOhook.on('keyup',up); uIOhook.on('mousedown',mouse); uIOhook.on('failed',failed); uIOhook.start(); hookStarted = true; }
+      catch (cause) { uIOhook.removeListener('keydown',down); uIOhook.removeListener('keyup',up); uIOhook.removeListener('mousedown',mouse); uIOhook.removeListener('failed',failed); throw cause; }
+      return () => { uIOhook.removeListener('keydown',down); uIOhook.removeListener('keyup',up); uIOhook.removeListener('mousedown',mouse); uIOhook.removeListener('failed',failed); uIOhook.stop(); };
     } catch (cause) { error = cause.message; return () => {}; }
   }
   const stopHook = startHook();
